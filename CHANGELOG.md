@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.80
+
+### Features & Improvements
+
+- **Dedicated Mobile Remote View**: Mobile browsers (such as iPhone 17 Pro Max) now route to a purpose-built mobile UI instead of mirroring desktop chrome, featuring an Agents & Sessions inbox with 1-tap quick replies, an **Agent Chat Feed** (default for AI CLI panes) with collapsible tool/thought steps and 5-line tap-to-expand/collapse message blocks, a soft-wrapped ANSI-colored **Live Terminal** with an on-demand key drawer, a mobile **Git** diff & commit history viewer, and compact **Stats** telemetry cards.
+- **Tab Rename Focus & Sidebar Rename**: Preserves focus during tab renaming and supports renaming tabs directly from the sidebar.
+- **Streamlined Workspace**: Removed legacy Agent Office and HQ views and updated Tauri, Vite, and Rust dependencies.
+
 ## 0.1.79
 
 ### Features & Improvements
