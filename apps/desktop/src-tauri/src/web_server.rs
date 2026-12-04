@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Query, State as AxumState};
+use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, State as AxumState};
 use axum::http::{header, HeaderMap, HeaderValue, Request, StatusCode, Uri};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::IntoResponse;
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use rand::TryRngCore;
 use rust_embed::RustEmbed;
@@ -584,9 +584,13 @@ pub async fn run_web_server(
         auth_token: Arc::new(auth_token),
         shutdown,
     };
+    let upload_route = Router::new()
+        .route("/api/upload-image", post(upload_image_handler))
+        .layer(DefaultBodyLimit::max(crate::clip_image::MAX_UPLOAD_BYTES));
     let app = Router::new()
         .route("/ws", get(ws_handler))
         .route("/api/health", get(health_handler))
+        .merge(upload_route)
         .fallback(static_handler)
         .layer(from_fn_with_state(ctx.clone(), reject_anonymous_ws))
         .layer(SetResponseHeaderLayer::overriding(
@@ -617,13 +621,22 @@ async fn reject_anonymous_ws(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    if req.uri().path() == "/ws" {
+    let path = req.uri().path();
+    if path == "/ws" || path == "/api/upload-image" {
         let query_token = query_token(req.uri());
+        let header_token = req
+            .headers()
+            .get("x-sparkmux-token")
+            .and_then(|value| value.to_str().ok());
         let cookie = req
             .headers()
             .get(header::COOKIE)
             .and_then(|value| value.to_str().ok());
-        if !request_is_authenticated(cookie, query_token.as_deref(), &ctx.auth_token) {
+        if !request_is_authenticated(
+            cookie,
+            query_token.as_deref().or(header_token),
+            &ctx.auth_token,
+        ) {
             return StatusCode::UNAUTHORIZED.into_response();
         }
     }
@@ -664,6 +677,44 @@ fn urlencoding_decode(raw: &str) -> Result<String, String> {
 
 async fn health_handler() -> impl IntoResponse {
     axum::Json(json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn upload_image_handler(
+    AxumState(ctx): AxumState<WebServerContext>,
+    Query(query): Query<AuthQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let cookie = headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok());
+    let header_token = headers
+        .get("x-sparkmux-token")
+        .and_then(|value| value.to_str().ok());
+    if !request_is_authenticated(
+        cookie,
+        query.token.as_deref().or(header_token),
+        &ctx.auth_token,
+    ) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": "unauthorized" })),
+        )
+            .into_response();
+    }
+    let result =
+        tokio::task::spawn_blocking(move || crate::clip_image::save_uploaded_image(&body)).await;
+    match result {
+        Ok(Ok(saved)) => (StatusCode::OK, axum::Json(json!(saved))).into_response(),
+        Ok(Err(err)) => {
+            (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": err }))).into_response()
+        }
+        Err(err) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(json!({ "error": format!("upload task failed: {err}") })),
+        )
+            .into_response(),
+    }
 }
 
 fn is_public_asset(path: &str) -> bool {
@@ -1596,6 +1647,118 @@ mod tests {
         let anon = manifest_with_token(raw, None);
         assert!(!anon.contains(token));
         assert!(anon.contains("\"start_url\": \"/\""));
+    }
+
+    #[tokio::test]
+    async fn upload_image_endpoint_enforces_auth_and_saves_valid_images() {
+        let slot = WebServeSlot::default();
+        let state = AppState::new();
+        let started = slot
+            .start(
+                state,
+                ServeOptions {
+                    bind: "127.0.0.1".into(),
+                    port: 0,
+                    token: Some("upload-test-token".into()),
+                    token_dir: None,
+                },
+            )
+            .await
+            .expect("start");
+        let origin = origin_from_pairing_url(&started.links[0].url);
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR";
+
+        // Anonymous upload is rejected with 401.
+        let unauth = http_post_bytes(&origin, "/api/upload-image", &[], png_bytes)
+            .await
+            .expect("unauth post");
+        assert!(unauth.starts_with("HTTP/1.1 401 "), "{unauth}");
+
+        // Invalid non-image payload is rejected with 400.
+        let bad = http_post_bytes(
+            &origin,
+            "/api/upload-image",
+            &[("X-Sparkmux-Token", "upload-test-token")],
+            b"not an image",
+        )
+        .await
+        .expect("bad post");
+        assert!(bad.starts_with("HTTP/1.1 400 "), "{bad}");
+
+        // Valid PNG with token header succeeds and writes the file.
+        let ok = http_post_bytes(
+            &origin,
+            "/api/upload-image",
+            &[
+                ("X-Sparkmux-Token", "upload-test-token"),
+                ("Content-Type", "image/png"),
+            ],
+            png_bytes,
+        )
+        .await
+        .expect("ok post");
+        assert!(ok.starts_with("HTTP/1.1 200 "), "{ok}");
+        let (_, json_body) = ok.split_once("\r\n\r\n").expect("http body");
+        let parsed: serde_json::Value = serde_json::from_str(json_body).expect("json body");
+        let saved_path = parsed["path"].as_str().expect("saved path");
+        assert!(saved_path.ends_with(".png"), "{saved_path}");
+        assert_eq!(parsed["ext"].as_str(), Some("png"));
+        assert_eq!(parsed["bytes"].as_u64(), Some(png_bytes.len() as u64));
+        assert_eq!(std::fs::read(saved_path).expect("read saved"), png_bytes);
+        let _ = std::fs::remove_file(saved_path);
+
+        // Cookie auth also works.
+        let ok_cookie = http_post_bytes(
+            &origin,
+            "/api/upload-image",
+            &[("Cookie", "sparkmux_session=upload-test-token")],
+            png_bytes,
+        )
+        .await
+        .expect("cookie post");
+        assert!(ok_cookie.starts_with("HTTP/1.1 200 "), "{ok_cookie}");
+        let (_, cookie_body) = ok_cookie.split_once("\r\n\r\n").expect("cookie body");
+        let cookie_parsed: serde_json::Value =
+            serde_json::from_str(cookie_body).expect("cookie json");
+        if let Some(path) = cookie_parsed["path"].as_str() {
+            let _ = std::fs::remove_file(path);
+        }
+
+        slot.stop().await.expect("stop");
+    }
+
+    async fn http_post_bytes(
+        origin: &str,
+        path: &str,
+        extra_headers: &[(&str, &str)],
+        body: &[u8],
+    ) -> Result<String, String> {
+        let mut stream = tokio::net::TcpStream::connect(origin)
+            .await
+            .map_err(|err| err.to_string())?;
+        let mut req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {origin}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            body.len()
+        );
+        for (name, value) in extra_headers {
+            req.push_str(&format!("{name}: {value}\r\n"));
+        }
+        req.push_str("\r\n");
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        stream
+            .write_all(req.as_bytes())
+            .await
+            .map_err(|err| err.to_string())?;
+        stream
+            .write_all(body)
+            .await
+            .map_err(|err| err.to_string())?;
+        let mut buf = Vec::new();
+        stream
+            .read_to_end(&mut buf)
+            .await
+            .map_err(|err| err.to_string())?;
+        String::from_utf8(buf).map_err(|err| err.to_string())
     }
 
     fn token_from_pairing_url(url: &str) -> String {

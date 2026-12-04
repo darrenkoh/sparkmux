@@ -979,6 +979,7 @@
 
 /* Composer Bar */
 .m-composer {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
@@ -986,6 +987,133 @@
   padding: 8px 10px;
   background: #0b0d11;
   border-top: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.m-composer.drag-over {
+  border-top-color: rgba(56, 189, 248, 0.75);
+  background: #0d1624;
+}
+
+.m-composer-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.m-attach-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.m-attach-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.m-attach-chip {
+  position: relative;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #131720;
+}
+
+.m-attach-chip.error {
+  border-color: rgba(248, 113, 113, 0.75);
+}
+
+.m-attach-chip.ready {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.m-attach-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.m-attach-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 13, 17, 0.62);
+  border: 0;
+  padding: 0;
+  color: #f8fafc;
+}
+
+.m-attach-overlay.retry {
+  background: rgba(127, 29, 29, 0.72);
+  color: #fecaca;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.m-attach-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #38bdf8;
+  animation: m-attach-spin 0.75s linear infinite;
+}
+
+@keyframes m-attach-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.m-attach-size {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(11, 13, 17, 0.78);
+  color: #cbd5e1;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.m-attach-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(11, 13, 17, 0.84);
+  color: #f8fafc;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .m-composer-choices {
@@ -1034,9 +1162,9 @@
 
 .m-keys-toggle {
   flex: 0 0 auto;
-  min-width: 44px;
+  min-width: 42px;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: #131720;
@@ -1054,6 +1182,50 @@
 .m-keys-toggle.armed {
   border-color: rgba(245, 158, 11, 0.6);
   color: #fbbf24;
+}
+
+.m-attach-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  min-width: 42px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #131720;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.m-attach-btn.has-items {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.m-attach-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.m-attach-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
 }
 
 .m-composer-row textarea {

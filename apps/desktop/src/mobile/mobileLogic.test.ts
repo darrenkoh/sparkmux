@@ -10,6 +10,16 @@ import {
 } from "./ansiLines.ts";
 import { parseUnifiedDiff, relativeTimeShort } from "./diffParser.ts";
 import {
+  buildComposerMessage,
+  canSendComposer,
+  extractClipboardImages,
+  formatFileSize,
+  isSupportedImageFile,
+  MAX_DIRECT_UPLOAD_BYTES,
+  needsClientNormalization,
+  scaledDimensions,
+} from "./imageAttach.ts";
+import {
   buildMobileAgents,
   chatReplyBlockId,
   chatUserBlockId,
@@ -370,4 +380,55 @@ test("dedicated mobile app never activates resize-force by default and routes fr
   const mobileApp = readFileSync(new URL("./MobileApp.tsx", import.meta.url), "utf8");
   assert.equal(mobileApp.includes("ensureReady"), false);
   assert.equal(mobileApp.includes("windowResize("), false);
+});
+
+test("mobile image attachment helpers validate types, scale dimensions, and build payloads", () => {
+  assert.equal(isSupportedImageFile({ type: "image/png", name: "shot.png" }), true);
+  assert.equal(isSupportedImageFile({ type: "image/heic", name: "IMG_001.HEIC" }), true);
+  assert.equal(isSupportedImageFile({ type: "", name: "photo.jpg" }), true);
+  assert.equal(isSupportedImageFile({ type: "image/svg+xml", name: "icon.svg" }), false);
+  assert.equal(isSupportedImageFile({ type: "application/pdf", name: "doc.pdf" }), false);
+
+  assert.equal(needsClientNormalization({ type: "image/png", size: 1024 }), false);
+  assert.equal(needsClientNormalization({ type: "image/jpeg", size: MAX_DIRECT_UPLOAD_BYTES }), false);
+  assert.equal(
+    needsClientNormalization({ type: "image/jpeg", size: MAX_DIRECT_UPLOAD_BYTES + 1 }),
+    true,
+  );
+  assert.equal(needsClientNormalization({ type: "image/heic", size: 5000 }), true);
+
+  assert.deepEqual(scaledDimensions(1200, 800, 2048), { width: 1200, height: 800 });
+  assert.deepEqual(scaledDimensions(4096, 2048, 2048), { width: 2048, height: 1024 });
+  assert.deepEqual(scaledDimensions(1500, 3000, 1500), { width: 750, height: 1500 });
+
+  assert.equal(buildComposerMessage("fix this", ["/tmp/a.png"]), "fix this /tmp/a.png");
+  assert.equal(buildComposerMessage("fix this  ", ["/tmp/a.png", "'/tmp/my pic.jpg'"]), "fix this /tmp/a.png '/tmp/my pic.jpg'");
+  assert.equal(buildComposerMessage("   ", ["/tmp/a.png"]), "/tmp/a.png");
+  assert.equal(buildComposerMessage("hello", []), "hello");
+  assert.equal(buildComposerMessage("   ", []), "");
+
+  assert.equal(canSendComposer("", []), false);
+  assert.equal(canSendComposer("hi", []), true);
+  assert.equal(canSendComposer("", [{ status: "ready" }]), true);
+  assert.equal(canSendComposer("hi", [{ status: "uploading" }]), false);
+  assert.equal(canSendComposer("hi", [{ status: "error" }]), false);
+  assert.equal(canSendComposer("", [{ status: "ready" }, { status: "uploading" }]), false);
+
+  const fakeImg = { name: "clip.png", type: "image/png" } as File;
+  const fakeTxt = { name: "a.txt", type: "text/plain" } as File;
+  const extracted = extractClipboardImages([
+    { kind: "string", type: "text/plain", getAsFile: () => null },
+    { kind: "file", type: "text/plain", getAsFile: () => fakeTxt },
+    { kind: "file", type: "image/png", getAsFile: () => fakeImg },
+  ]);
+  assert.deepEqual(extracted, [fakeImg]);
+
+  assert.equal(formatFileSize(512), "512 B");
+  assert.equal(formatFileSize(2048), "2 KB");
+  assert.equal(formatFileSize(2.5 * 1024 * 1024), "2.5 MB");
+
+  const composerSrc = readFileSync(new URL("./MobileComposerBar.tsx", import.meta.url), "utf8");
+  assert.match(composerSrc, /accept="image\/\*"/);
+  assert.match(composerSrc, /aria-label="Attach image"/);
+  assert.match(composerSrc, /onPaste=\{handlePaste\}/);
 });

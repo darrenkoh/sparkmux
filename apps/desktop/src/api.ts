@@ -6,7 +6,7 @@ import {
   type PaneFrameSink,
   type PaneServerFrame,
 } from "./terminal/paneFrame.ts";
-import { isTauriRuntime, rpcInvoke, rpcListen, wsTransport } from "./transport.ts";
+import { isTauriRuntime, loadWsToken, rpcInvoke, rpcListen, wsTransport } from "./transport.ts";
 
 import type { AgentBoardRow } from "./chrome/agentBoard";
 import type {
@@ -173,12 +173,81 @@ export function attachTargetName(): Promise<string | null> {
   return rpcInvoke("attach_target_name");
 }
 
+export interface UploadedImage {
+  path: string;
+  quoted_path: string;
+  bytes: number;
+  ext: string;
+}
+
+export async function uploadImage(blob: Blob): Promise<UploadedImage> {
+  if (isTauriRuntime()) {
+    throw new Error("Image upload is only supported in remote web view.");
+  }
+  const token = loadWsToken(window.localStorage, window.sessionStorage);
+  const headers: Record<string, string> = {
+    "Content-Type": blob.type || "application/octet-stream",
+  };
+  if (token) {
+    headers["X-Sparkmux-Token"] = token;
+  }
+  const res = await fetch("/api/upload-image", {
+    method: "POST",
+    credentials: "same-origin",
+    headers,
+    body: blob,
+  });
+  const payload = (await res.json().catch(() => null)) as
+    | (UploadedImage & { error?: string })
+    | { error?: string }
+    | null;
+  if (!res.ok) {
+    const msg =
+      (payload && "error" in payload && payload.error) ||
+      (res.status === 413
+        ? "Image is too large (max 20 MB)."
+        : res.status === 401
+          ? "Unauthorized — rescan pairing QR code."
+          : `Image upload failed (${res.status}).`);
+    throw new Error(msg);
+  }
+  if (!payload || !("path" in payload) || !("quoted_path" in payload)) {
+    throw new Error("Invalid upload response from server.");
+  }
+  return payload;
+}
+
 export async function pasteIntoPane(paneId: string, bracket: boolean): Promise<void> {
   if (isTauriRuntime()) {
     return rpcInvoke("paste_into_pane", { paneId, bracket });
   }
-  const raw = await navigator.clipboard.readText();
-  if (!raw) return;
+  let raw = "";
+  let readErr: unknown = null;
+  try {
+    raw = await navigator.clipboard.readText();
+  } catch (err) {
+    readErr = err;
+  }
+  if (!raw && navigator.clipboard?.read) {
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const imgType = item.types.find((t) => t.startsWith("image/") && t !== "image/svg+xml");
+        if (!imgType) continue;
+        const blob = await item.getType(imgType);
+        const saved = await uploadImage(blob);
+        raw = `${saved.quoted_path} `;
+        readErr = null;
+        break;
+      }
+    } catch (err) {
+      if (!readErr) readErr = err;
+    }
+  }
+  if (!raw) {
+    if (readErr) throw readErr;
+    return;
+  }
   const clipped = raw.slice(0, 1_048_576);
   const cleaned = clipped.replace(/\x1b\[200~/g, "").replace(/\x1b\[201~/g, "");
   const payload = bracket ? `\x1b[200~${cleaned}\x1b[201~` : cleaned;

@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { pasteIntoPane, splitPane } from "../api";
+import { pasteIntoPane, splitPane, uploadImage } from "../api";
 import {
   composerBytes,
   extractQuickOptions,
@@ -23,6 +23,16 @@ import {
   type ArrowDir,
   type ModifierPhase,
 } from "../ios/touchKeys";
+import {
+  buildComposerMessage,
+  canSendComposer,
+  extractClipboardImages,
+  formatFileSize,
+  isSupportedImageFile,
+  MAX_IMAGE_ATTACHMENTS,
+  prepareImageForUpload,
+  type AttachedImageItem,
+} from "./imageAttach";
 
 export interface MobileComposerBarProps {
   paneId: string | null;
@@ -58,16 +68,34 @@ export default function MobileComposerBar({
   onShowToast,
 }: MobileComposerBarProps) {
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<AttachedImageItem[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const [keysOpen, setKeysOpen] = useState(defaultKeysOpen);
   const [ctrlPhase, setCtrlPhase] = useState<ModifierPhase>("idle");
   const [optPhase, setOptPhase] = useState<ModifierPhase>("idle");
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<Map<string, File>>(new Map());
+  const previewUrlsRef = useRef<Set<string>>(new Set());
+  const nextAttachIdRef = useRef(1);
   const lastCtrlTap = useRef(0);
   const lastOptTap = useRef(0);
   const scrub = useRef({ active: false, x: 0, y: 0, rx: 0, ry: 0, moved: false });
 
+  useEffect(() => {
+    const urls = previewUrlsRef.current;
+    const files = filesRef.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+      files.clear();
+    };
+  }, []);
+
   const ctrlOn = ctrlPhase !== "idle";
   const optOn = optPhase !== "idle";
+  const uploadingCount = attachments.filter((item) => item.status === "uploading").length;
+  const canSend = Boolean(paneId) && canSendComposer(draft, attachments);
 
   const showChoices = quickReplyVisible({
     composerOpen: false,
@@ -110,8 +138,130 @@ export default function MobileComposerBar({
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
   }
 
+  async function uploadAttachment(id: string, file: File) {
+    setAttachments((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, status: "uploading", error: undefined } : item,
+      ),
+    );
+    try {
+      const prepared = await prepareImageForUpload(file);
+      const saved = await uploadImage(prepared);
+      setAttachments((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: "ready",
+                path: saved.path,
+                quotedPath: saved.quoted_path,
+                bytes: saved.bytes,
+                error: undefined,
+              }
+            : item,
+        ),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setAttachments((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, status: "error", error: msg } : item,
+        ),
+      );
+      onShowToast?.(msg);
+    }
+  }
+
+  function addImageFiles(rawFiles: File[]) {
+    if (!paneId || rawFiles.length === 0) return;
+    const supported = rawFiles.filter((file) => isSupportedImageFile(file));
+    if (supported.length === 0) {
+      onShowToast?.("Only image files can be attached.");
+      return;
+    }
+    if (supported.length < rawFiles.length) {
+      onShowToast?.("Skipped non-image files.");
+    }
+    const available = Math.max(0, MAX_IMAGE_ATTACHMENTS - attachments.length);
+    if (available === 0) {
+      onShowToast?.(`Up to ${MAX_IMAGE_ATTACHMENTS} images per message.`);
+      return;
+    }
+    const accepted = supported.slice(0, available);
+    if (accepted.length < supported.length) {
+      onShowToast?.(`Up to ${MAX_IMAGE_ATTACHMENTS} images per message.`);
+    }
+
+    const nextItems: AttachedImageItem[] = [];
+    const queued: Array<{ id: string; file: File }> = [];
+    for (const file of accepted) {
+      const id = `img-${nextAttachIdRef.current++}`;
+      const previewUrl = URL.createObjectURL(file);
+      previewUrlsRef.current.add(previewUrl);
+      filesRef.current.set(id, file);
+      nextItems.push({
+        id,
+        name: file.name || "image",
+        previewUrl,
+        status: "uploading",
+        bytes: file.size,
+      });
+      queued.push({ id, file });
+    }
+    setAttachments((prev) => [...prev, ...nextItems]);
+    for (const entry of queued) {
+      void uploadAttachment(entry.id, entry.file);
+    }
+  }
+
+  function removeAttachment(id: string) {
+    filesRef.current.delete(id);
+    setAttachments((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+        previewUrlsRef.current.delete(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== id);
+    });
+  }
+
+  function clearAttachments() {
+    for (const item of attachments) {
+      URL.revokeObjectURL(item.previewUrl);
+      previewUrlsRef.current.delete(item.previewUrl);
+      filesRef.current.delete(item.id);
+    }
+    setAttachments([]);
+  }
+
+  function retryAttachment(id: string) {
+    const file = filesRef.current.get(id);
+    if (!file) return;
+    void uploadAttachment(id, file);
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const picked = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = "";
+    if (picked.length > 0) addImageFiles(picked);
+  }
+
+  function handlePaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const images = extractClipboardImages(event.clipboardData?.items);
+    if (images.length === 0) return;
+    event.preventDefault();
+    addImageFiles(images);
+  }
+
   function handleDraftChange(nextValue: string, el: HTMLTextAreaElement) {
-    if ((ctrlOn || optOn) && draft === "" && nextValue.length === 1 && paneId) {
+    if (
+      (ctrlOn || optOn) &&
+      draft === "" &&
+      attachments.length === 0 &&
+      nextValue.length === 1 &&
+      paneId
+    ) {
       if (ctrlOn) {
         const code = encodeCtrlLetter(nextValue);
         if (code !== null) {
@@ -135,8 +285,7 @@ export default function MobileComposerBar({
   function sendDraft() {
     if (!paneId) return;
     const trimmed = draft.trim();
-    if (trimmed.length === 0) return;
-    if ((ctrlOn || optOn) && trimmed.length === 1) {
+    if ((ctrlOn || optOn) && attachments.length === 0 && trimmed.length === 1) {
       if (ctrlOn) {
         const code = encodeCtrlLetter(trimmed);
         if (code !== null) {
@@ -153,9 +302,16 @@ export default function MobileComposerBar({
         return;
       }
     }
-    sendBytes(paneId, composerBytes(draft));
+    if (!canSendComposer(draft, attachments)) return;
+    const quotedPaths = attachments
+      .filter((item) => item.status === "ready" && item.quotedPath)
+      .map((item) => item.quotedPath as string);
+    const payload = buildComposerMessage(draft, quotedPaths);
+    if (!payload) return;
+    sendBytes(paneId, composerBytes(payload));
     releaseLatches();
     setDraft("");
+    clearAttachments();
     const el = areaRef.current;
     if (el) {
       el.style.height = "auto";
@@ -207,10 +363,46 @@ export default function MobileComposerBar({
   const modifierClass = (phase: ModifierPhase) =>
     phase === "locked" ? "locked" : phase === "latched" ? "latched" : "";
 
-  const placeholder = paneCommand ? `Message or command (${paneCommand})…` : "Message or command…";
+  const placeholder =
+    attachments.length > 0
+      ? "Add a message for the attached image…"
+      : paneCommand
+        ? `Message or command (${paneCommand})…`
+        : "Message or command…";
 
   return (
-    <section className="m-composer" aria-label="Message and terminal input">
+    <section
+      className={`m-composer${dragOver ? " drag-over" : ""}`}
+      aria-label="Message and terminal input"
+      onDragOver={(event) => {
+        if (event.dataTransfer?.types && Array.from(event.dataTransfer.types).includes("Files")) {
+          event.preventDefault();
+          if (!dragOver) setDragOver(true);
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setDragOver(false);
+        }
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragOver(false);
+        const dropped = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : [];
+        if (dropped.length > 0) addImageFiles(dropped);
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="m-composer-file-input"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={handleFileChange}
+      />
+
       {showChoices && (question || options.length > 0) && (
         <div className="m-composer-choices" aria-label="Quick choices">
           {question && <p className="m-composer-ask">{question}</p>}
@@ -223,6 +415,47 @@ export default function MobileComposerBar({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {attachments.length > 0 && (
+        <div className="m-attach-strip" role="list" aria-label="Attached images">
+          {attachments.map((item) => (
+            <div
+              key={item.id}
+              role="listitem"
+              className={`m-attach-chip ${item.status}`}
+              title={item.error || `${item.name}${item.bytes ? ` (${formatFileSize(item.bytes)})` : ""}`}
+            >
+              <img src={item.previewUrl} alt={item.name} className="m-attach-thumb" />
+              {item.status === "uploading" && (
+                <div className="m-attach-overlay" aria-label="Uploading image">
+                  <span className="m-attach-spinner" />
+                </div>
+              )}
+              {item.status === "error" && (
+                <button
+                  type="button"
+                  className="m-attach-overlay retry"
+                  aria-label={`Retry uploading ${item.name}`}
+                  onClick={() => retryAttachment(item.id)}
+                >
+                  ↻
+                </button>
+              )}
+              {item.status === "ready" && item.bytes !== undefined && (
+                <span className="m-attach-size">{formatFileSize(item.bytes)}</span>
+              )}
+              <button
+                type="button"
+                className="m-attach-remove"
+                aria-label={`Remove ${item.name}`}
+                onClick={() => removeAttachment(item.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
@@ -240,6 +473,33 @@ export default function MobileComposerBar({
         >
           ⌘
         </button>
+        <button
+          type="button"
+          className={`m-attach-btn${attachments.length > 0 ? " has-items" : ""}`}
+          aria-label="Attach image"
+          disabled={!paneId}
+          onClick={() => {
+            if (!paneId) return;
+            fileInputRef.current?.click();
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="2.5" y="3.5" width="15" height="13" rx="2.5" />
+            <circle cx="7.25" cy="8" r="1.4" />
+            <path d="M17.5 13l-4.2-4.2a1 1 0 0 0-1.4 0L6.5 14.2" />
+          </svg>
+          {attachments.length > 0 && <span className="m-attach-count">{attachments.length}</span>}
+        </button>
         <textarea
           ref={areaRef}
           rows={1}
@@ -250,6 +510,7 @@ export default function MobileComposerBar({
           autoCapitalize="sentences"
           spellCheck
           enterKeyHint="send"
+          onPaste={handlePaste}
           onChange={(event) => handleDraftChange(event.target.value, event.target)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
@@ -261,14 +522,15 @@ export default function MobileComposerBar({
         <button
           type="button"
           className="m-composer-send"
-          disabled={!paneId || draft.trim().length === 0}
+          disabled={!canSend}
+          aria-label={uploadingCount > 0 ? "Uploading image" : "Send"}
           onPointerDown={keepFocus}
           onPointerUp={(event) => {
             if (event.button !== 0) return;
             sendDraft();
           }}
         >
-          Send
+          {uploadingCount > 0 ? "…" : "Send"}
         </button>
       </div>
 
