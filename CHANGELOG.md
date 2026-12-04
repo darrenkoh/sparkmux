@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.82
+
+### Security & Dependencies
+
+- **Update `cookie` to `0.18.3`**: Bumped `cookie` from `0.18.2` to `0.18.3` in `Cargo.lock`, resolving Dependabot alert #16 (`GHSA-8wcq-xq25-7fhm` / `CVE-2026-140014`).
+- **Update `clap` to `4.6.10`**: Bumped `clap` (`4.6.9` → `4.6.10`) and `clap_builder` (`4.6.7` → `4.6.10`) in `Cargo.lock`.
+
 ## 0.1.81
 
 ### Features & Improvements
