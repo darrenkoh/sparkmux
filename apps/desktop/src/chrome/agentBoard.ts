@@ -19,7 +19,7 @@ export function agentSubtitle(waiting: boolean, ask: string, assistant: string):
   return oneLine(waiting ? ask : assistant, DETAIL_CAP);
 }
 
-/** Every pane on the private socket, in the shape `agent_board` and `agent_office` share. */
+/** Every pane on the private socket, in the shape `agent_board` expects. */
 export function boardPanesFromSnapshot(snap: Snapshot): AgentBoardPane[] {
   return snap.sessions.flatMap((session) =>
     session.windows.flatMap((win) =>
