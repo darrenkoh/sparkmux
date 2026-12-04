@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.81
+
+### Features & Improvements
+
+- **Mobile Image Attachment**: Added image attachment support to the mobile composer bar (both Chat and Terminal tabs) via the photo/file picker, clipboard image paste, and drag-and-drop, with thumbnail previews, upload progress/retry, automatic client-side HEIC/oversized image normalization, and an authenticated `POST /api/upload-image` endpoint storing validated PNG/JPEG/WebP/GIF files in the Sparkmux cache directory.
+
 ## 0.1.80
 
 ### Features & Improvements
