@@ -4153,7 +4153,7 @@ dependencies = [
 
 [[package]]
 name = "sparkmux"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "clap",
  "color-eyre",
@@ -4166,7 +4166,7 @@ dependencies = [
 
 [[package]]
 name = "sparkmux-core"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "directories",
  "libc",
@@ -4180,7 +4180,7 @@ dependencies = [
 
 [[package]]
 name = "sparkmux-desktop"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "arboard",
  "axum",

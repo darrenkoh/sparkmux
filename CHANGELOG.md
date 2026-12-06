@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.85
+
+### Bug Fixes & UI Polish
+
+- **Workspace Snapshots Modal Layout**: Scoped global modal text-input width so checkboxes no longer stretch across their labels, widened the modal cleanly (`560px`), styled action buttons so **Save Now** and **Restore** stay single-line, organized **Create Snapshot** and **Saved Snapshots** into clear sections with status pill and expandable chevrons, and fixed singular/plural count formatting.
+
 ## 0.1.84
 
 ### Bug Fixes
