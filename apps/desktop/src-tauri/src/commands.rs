@@ -1196,38 +1196,51 @@ pub fn consume_restore_notice_core(state: &AppState) -> Option<String> {
 
 /// Background periodic autosaver. Writes only when the workspace fingerprint changes
 /// (and refreshes bounded shell scrollback at most once every 5 minutes).
+///
+/// May be called either from inside a Tokio runtime (headless `web_server::serve`) or
+/// from Tauri's synchronous `.setup()` hook on the main thread (outside any Tokio runtime),
+/// so we fall back to `tauri::async_runtime::spawn` when there is no ambient runtime.
 pub fn spawn_autosave_loop(state: AppState) {
-    tokio::spawn(async move {
-        let interval_secs = {
+    let fut = run_autosave_loop(state);
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(fut);
+    } else {
+        tauri::async_runtime::spawn(fut);
+    }
+}
+
+async fn run_autosave_loop(state: AppState) {
+    let interval_secs = {
+        let inner = state.inner.lock().await;
+        inner.config.autosave_interval_secs
+    };
+    if interval_secs == 0 {
+        return;
+    }
+    let tick = Duration::from_secs(interval_secs.max(10));
+    let scrollback_cadence = Duration::from_secs(300);
+    let mut last_scrollback: Option<Instant> = None;
+
+    // Initial settle delay so startup/restore finishes before the first autosave.
+    tokio::time::sleep(Duration::from_secs(15)).await;
+
+    loop {
+        let should_run = {
             let inner = state.inner.lock().await;
-            inner.config.autosave_interval_secs
+            !inner.stopped && inner.client.is_some()
         };
-        if interval_secs == 0 {
-            return;
-        }
-        let tick = Duration::from_secs(interval_secs.max(10));
-        let scrollback_cadence = Duration::from_secs(300);
-        let mut last_scrollback = Instant::now() - scrollback_cadence;
-
-        // Initial settle delay so startup/restore finishes before the first autosave.
-        tokio::time::sleep(Duration::from_secs(15)).await;
-
-        loop {
-            let should_run = {
-                let inner = state.inner.lock().await;
-                !inner.stopped && inner.client.is_some()
-            };
-            if should_run {
-                let due_scrollback = last_scrollback.elapsed() >= scrollback_cadence;
-                if let Err(err) = autosave_once(&state, due_scrollback).await {
-                    tracing::debug!(%err, "background workspace autosave skipped");
-                } else if due_scrollback {
-                    last_scrollback = Instant::now();
-                }
+        if should_run {
+            let due_scrollback = last_scrollback
+                .map(|t| t.elapsed() >= scrollback_cadence)
+                .unwrap_or(true);
+            if let Err(err) = autosave_once(&state, due_scrollback).await {
+                tracing::debug!(%err, "background workspace autosave skipped");
+            } else if due_scrollback {
+                last_scrollback = Some(Instant::now());
             }
-            tokio::time::sleep(tick).await;
         }
-    });
+        tokio::time::sleep(tick).await;
+    }
 }
 
 async fn autosave_once(state: &AppState, include_scrollback: bool) -> Result<(), String> {
@@ -1647,5 +1660,19 @@ mod tests {
         let got = paste_payload(Ok(text), None, false).unwrap().unwrap();
         assert_eq!(got.len(), CLIP_MAX - 1);
         assert!(got.ends_with('é'));
+    }
+
+    #[test]
+    fn spawn_autosave_loop_works_outside_tokio_runtime() {
+        // Regression test: Tauri's `.setup()` runs on the AppKit main thread outside
+        // any ambient Tokio runtime; calling `tokio::spawn` there panicked across FFI
+        // in `did_finish_launching` (`panic_cannot_unwind` / SIGABRT).
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        let state = AppState::new();
+        {
+            let mut inner = state.inner.blocking_lock();
+            inner.config.autosave_interval_secs = 0;
+        }
+        spawn_autosave_loop(state);
     }
 }
