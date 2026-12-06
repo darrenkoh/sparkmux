@@ -228,6 +228,7 @@ pub fn run() {
             commands::save_workspace_snapshot,
             commands::restore_workspace_snapshot,
             commands::delete_workspace_snapshot,
+            commands::clear_autosave_snapshots,
             commands::consume_restore_notice,
             web_server::web_serve_toggle,
             web_server::web_serve_status,

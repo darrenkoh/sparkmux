@@ -1145,6 +1145,9 @@ async fn dispatch_rpc_inner(
             crate::commands::delete_workspace_snapshot_core(str_arg(&args, "id")).await?;
             Ok(Value::Null)
         }
+        "clear_autosave_snapshots" => {
+            json_ok(crate::commands::clear_autosave_snapshots_core(state).await?)
+        }
         "consume_restore_notice" => json_ok(crate::commands::consume_restore_notice_core(state)),
         "app_telemetry" => json_ok(crate::telemetry::app_telemetry()),
         "llm_usage" => json_ok(

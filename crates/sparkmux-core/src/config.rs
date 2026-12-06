@@ -43,7 +43,7 @@ impl Default for Config {
             last_session: None,
             auto_restore: true,
             autosave_interval_secs: 30,
-            max_snapshots: 10,
+            max_snapshots: 5,
             scrollback_lines: 1000,
             resume_agents: true,
             resume_allowlist: Vec::new(),

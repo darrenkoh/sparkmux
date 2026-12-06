@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  clearAutosaveSnapshots,
   deleteWorkspaceSnapshot,
   restoreWorkspaceSnapshot,
   saveWorkspaceSnapshot,
@@ -119,7 +120,27 @@ export default function SnapshotsDialog({
     }
   }
 
+  async function handleClearAutosaves() {
+    setBusyId("__clear_auto__");
+    setError(null);
+    try {
+      const removed = await clearAutosaveSnapshots();
+      onToast(
+        removed > 0
+          ? `Cleared ${plural(removed, "autosave")}.`
+          : "No autosaves to clear.",
+      );
+      await load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const snapCount = data?.snapshots.length ?? 0;
+  const autosaveCount =
+    data?.snapshots.filter((s) => s.label === "autosave").length ?? 0;
 
   return (
     <Modal title="Workspace Snapshots" className="snapshots-modal" onClose={onClose}>
@@ -165,12 +186,24 @@ export default function SnapshotsDialog({
 
       {error && <div className="snapshots-error">{error}</div>}
 
-      <div className="snapshots-section">
+      <div className="snapshots-section snapshots-section-list">
         <div className="snapshots-section-head">
           <div className="snapshots-section-label">
             Saved Snapshots{!loading ? ` (${snapCount})` : ""}
           </div>
-          <span className="snapshots-section-note">Restores missing sessions only</span>
+          <div className="snapshots-section-head-end">
+            <span className="snapshots-section-note">Restores missing sessions only</span>
+            {autosaveCount > 0 && (
+              <button
+                type="button"
+                className="snapshots-clear-btn"
+                disabled={busyId !== null}
+                onClick={() => void handleClearAutosaves()}
+              >
+                {busyId === "__clear_auto__" ? "Clearing…" : "Clear Autosaves"}
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="snapshots-opts">

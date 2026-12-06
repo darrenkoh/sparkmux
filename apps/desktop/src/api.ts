@@ -201,6 +201,10 @@ export function deleteWorkspaceSnapshot(id: string): Promise<void> {
   return rpcInvoke("delete_workspace_snapshot", { id });
 }
 
+export function clearAutosaveSnapshots(): Promise<number> {
+  return rpcInvoke("clear_autosave_snapshots");
+}
+
 export function consumeRestoreNotice(): Promise<string | null> {
   return rpcInvoke("consume_restore_notice");
 }

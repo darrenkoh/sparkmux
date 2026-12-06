@@ -320,6 +320,20 @@ pub fn generate_snapshot_id(epoch_ms: u64, label: Option<&str>) -> String {
     format!("snap-{secs}-{ms:03}{suffix}")
 }
 
+/// Deterministic ID for the single rolling autosave slot per socket.
+pub fn autosave_snapshot_id(socket_name: &str) -> String {
+    if socket_name.is_empty() || socket_name == SOCKET_NAME {
+        "autosave".to_string()
+    } else {
+        let slug = sanitize_slug(socket_name);
+        if slug.is_empty() {
+            "autosave".to_string()
+        } else {
+            format!("autosave-{slug}")
+        }
+    }
+}
+
 fn sanitize_slug(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.trim().chars() {
@@ -387,12 +401,16 @@ fn build_workspace_snapshot(
     roots: &TranscriptRoots,
 ) -> (WorkspaceSnapshot, Vec<(String, String)>) {
     let created_epoch_ms = now_epoch_ms();
-    let id = generate_snapshot_id(created_epoch_ms, opts.label.as_deref());
     let socket_name = client
         .socket_name()
         .map(ToString::to_string)
         .or_else(|| config.socket_name.clone())
         .unwrap_or_else(|| SOCKET_NAME.to_string());
+    let id = if opts.label.as_deref() == Some("autosave") {
+        autosave_snapshot_id(&socket_name)
+    } else {
+        generate_snapshot_id(created_epoch_ms, opts.label.as_deref())
+    };
 
     let mut scrollbacks: Vec<(String, String)> = Vec::new();
     let mut pane_seq: usize = 0;
@@ -686,6 +704,41 @@ fn trim_scrollback_tail(raw: &str) -> String {
     joined
 }
 
+/// When a rolling autosave runs without re-capturing scrollback, preserve scrollback
+/// file references from the prior rolling autosave for matching panes so scrollback
+/// survives between 5-minute scrollback checkpoints.
+pub fn carry_forward_autosave_scrollbacks(ws: &mut WorkspaceSnapshot, dir: &Path) {
+    let Ok(prev) = load_snapshot(dir, &ws.id) else {
+        return;
+    };
+    let mut prev_sb: HashMap<(String, String), String> = HashMap::new();
+    for s in &prev.sessions {
+        for w in &s.windows {
+            for p in &w.panes {
+                if let Some(f) = &p.scrollback_file {
+                    if dir.join("scrollback").join(f).is_file() {
+                        prev_sb.insert((s.name.clone(), p.original_pane_id.clone()), f.clone());
+                    }
+                }
+            }
+        }
+    }
+    if prev_sb.is_empty() {
+        return;
+    }
+    for s in &mut ws.sessions {
+        for w in &mut s.windows {
+            for p in &mut w.panes {
+                if p.scrollback_file.is_none() && p.resume.is_none() {
+                    if let Some(f) = prev_sb.get(&(s.name.clone(), p.original_pane_id.clone())) {
+                        p.scrollback_file = Some(f.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Atomically persist `snapshot` and its scrollback files into `dir`, updating `latest.json`
 /// and pruning older snapshots beyond `max_snapshots`.
 pub fn write_snapshot(
@@ -714,8 +767,48 @@ pub fn write_snapshot(
     write_file_atomic_private(&path, &json)?;
     write_file_atomic_private(&dir.join("latest.json"), &json)?;
 
+    // Enforce a single rolling autosave per socket (cleans up any legacy snap-*-autosave files too).
+    if snapshot.label.as_deref() == Some("autosave") {
+        for existing in load_all_snapshots(dir, Some(&snapshot.socket_name)) {
+            if existing.label.as_deref() == Some("autosave") && existing.id != snapshot.id {
+                let _ = fs::remove_file(dir.join(format!("{}.json", existing.id)));
+            }
+        }
+    }
+
     let _ = prune_snapshots(dir, max_snapshots.max(1));
     Ok(path)
+}
+
+/// Delete all `autosave` snapshots for `socket_filter`, refreshing `latest.json` and GCing scrollbacks.
+pub fn clear_autosave_snapshots(dir: &Path, socket_filter: Option<&str>) -> Result<usize, String> {
+    let all = load_all_snapshots(dir, socket_filter);
+    let mut removed = 0usize;
+    for snap in all {
+        if snap.label.as_deref() == Some("autosave") {
+            let path = dir.join(format!("{}.json", snap.id));
+            if path.exists() {
+                fs::remove_file(&path).map_err(|e| e.to_string())?;
+                removed += 1;
+            }
+        }
+    }
+    let mut remaining = load_all_snapshots(dir, None);
+    remaining.sort_by(|a, b| {
+        b.created_epoch_ms
+            .cmp(&a.created_epoch_ms)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    let latest_path = dir.join("latest.json");
+    if let Some(newest) = remaining.first() {
+        if let Ok(json) = serde_json::to_vec_pretty(newest) {
+            let _ = write_file_atomic_private(&latest_path, &json);
+        }
+    } else if latest_path.exists() {
+        let _ = fs::remove_file(&latest_path);
+    }
+    gc_orphan_scrollbacks(dir, &remaining);
+    Ok(removed)
 }
 
 /// List saved snapshots in `dir`, newest first.
@@ -1469,6 +1562,71 @@ mod tests {
         let latest_after = load_latest_snapshot(&dir, Some("sparkmux")).unwrap();
         assert_eq!(latest_after.id, "snap-2");
         assert!(!dir.join("scrollback/sb3.ansi").exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rolling_autosave_replaces_in_place_and_clear_keeps_manual() {
+        let dir = temp_dir("rolling-autosave");
+        let make = |ts: u64, id: &str, label: &str| WorkspaceSnapshot {
+            version: SNAPSHOT_SCHEMA_VERSION,
+            id: id.into(),
+            label: Some(label.into()),
+            created_epoch_ms: ts,
+            socket_name: "sparkmux".into(),
+            active_session: Some("work".into()),
+            sessions: vec![SavedSession {
+                name: "work".into(),
+                path: "/tmp".into(),
+                active_window_index: Some(0),
+                windows: vec![SavedWindow {
+                    index: 0,
+                    name: "shell".into(),
+                    active: true,
+                    layout: String::new(),
+                    layout_tree: None,
+                    panes: vec![SavedPane {
+                        original_pane_id: "%0".into(),
+                        index: 0,
+                        active: true,
+                        cwd: "/tmp".into(),
+                        command: "zsh".into(),
+                        title: String::new(),
+                        width: 80,
+                        height: 24,
+                        is_ssh: false,
+                        resume: None,
+                        scrollback_file: None,
+                    }],
+                }],
+            }],
+        };
+
+        // Seed two legacy timestamped autosaves + one manual snapshot.
+        write_snapshot(&dir, &make(1000, "snap-1-autosave", "autosave"), &[], 5).unwrap();
+        write_snapshot(&dir, &make(2000, "snap-2-manual", "manual"), &[], 5).unwrap();
+        write_snapshot(&dir, &make(3000, "autosave", "autosave"), &[], 5).unwrap();
+
+        let listed = list_snapshots(&dir, Some("sparkmux"));
+        assert_eq!(listed.len(), 2, "legacy autosave should be collapsed");
+        assert_eq!(listed[0].id, "autosave");
+        assert_eq!(listed[1].id, "snap-2-manual");
+
+        // Writing another rolling autosave updates in place (count stays 2).
+        write_snapshot(&dir, &make(4000, "autosave", "autosave"), &[], 5).unwrap();
+        assert_eq!(list_snapshots(&dir, Some("sparkmux")).len(), 2);
+
+        // Clearing autosaves removes only autosave and promotes manual to latest.
+        let cleared = clear_autosave_snapshots(&dir, Some("sparkmux")).unwrap();
+        assert_eq!(cleared, 1);
+        let remaining = list_snapshots(&dir, Some("sparkmux"));
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "snap-2-manual");
+        assert_eq!(
+            load_latest_snapshot(&dir, Some("sparkmux")).unwrap().id,
+            "snap-2-manual"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1186,6 +1186,24 @@ pub async fn delete_workspace_snapshot_core(id: String) -> Result<(), String> {
     off_lock(move || workspace_snapshot::delete_snapshot(&dir, &id)).await
 }
 
+pub async fn clear_autosave_snapshots_core(state: &AppState) -> Result<usize, String> {
+    let sock = {
+        let inner = state.inner.lock().await;
+        inner
+            .config
+            .socket_name
+            .clone()
+            .unwrap_or_else(|| SOCKET_NAME.to_string())
+    };
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let removed =
+        off_lock(move || workspace_snapshot::clear_autosave_snapshots(&dir, Some(&sock))).await?;
+    if let Ok(mut guard) = state.last_autosave_fingerprint.lock() {
+        *guard = None;
+    }
+    Ok(removed)
+}
+
 pub fn consume_restore_notice_core(state: &AppState) -> Option<String> {
     state
         .restore_notice
@@ -1272,7 +1290,7 @@ async fn autosave_once(state: &AppState, include_scrollback: bool) -> Result<(),
     };
     let max_snapshots = config.max_snapshots;
     let updated_fp = off_lock_long(move || {
-        let Some((ws, scrollbacks)) = workspace_snapshot::capture_workspace(
+        let Some((mut ws, scrollbacks)) = workspace_snapshot::capture_workspace(
             &client,
             &config,
             &capture_opts,
@@ -1285,6 +1303,9 @@ async fn autosave_once(state: &AppState, include_scrollback: bool) -> Result<(),
         let fp = ws.fingerprint();
         if prev_fp.as_deref() == Some(fp.as_str()) && !include_scrollback {
             return Ok(None);
+        }
+        if !include_scrollback {
+            workspace_snapshot::carry_forward_autosave_scrollbacks(&mut ws, &dir);
         }
         workspace_snapshot::write_snapshot(&dir, &ws, &scrollbacks, max_snapshots)?;
         Ok(Some(fp))
@@ -1326,6 +1347,11 @@ pub async fn restore_workspace_snapshot(
 #[tauri::command]
 pub async fn delete_workspace_snapshot(id: String) -> Result<(), String> {
     delete_workspace_snapshot_core(id).await
+}
+
+#[tauri::command]
+pub async fn clear_autosave_snapshots(state: State<'_, AppState>) -> Result<usize, String> {
+    clear_autosave_snapshots_core(&state).await
 }
 
 #[tauri::command]
