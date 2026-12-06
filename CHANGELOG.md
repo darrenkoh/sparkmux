@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.83
+
+### Features & Improvements
+
+- **Survives Server Restart & Reboot**: Added atomic workspace snapshot persistence (`auto_restore`, background periodic autosave, plus full save on Quit and Stop Server) capturing sessions, tabs, nested split layouts (`LayoutNode`), working directories, bounded shell scrollback tails (replayed without polluting shell history), read-only AI agent resume commands (`claude`, `grok`, `agy`, `droid` via `--resume <id>`), optional allowlisted commands, and HMAC-verified **OSC 7577** Program Resume Protocol reports.
+- **Cold-Start Auto-Restore & Snapshots UI**: Automatically restores the latest workspace snapshot when `-L sparkmux` is down or empty on startup (desktop and headless `sparkmux serve`), with a startup toast, a **Workspace Snapshots** modal in the Sidebar & File menu, and a **Restore Snapshot…** action on stopped/empty workspace views.
+- **CLI Persistence & OS Boot Autostart**: Added `sparkmux save`, `sparkmux restore`, `sparkmux snapshots`, and `sparkmux autostart <install|uninstall|status>` (macOS `launchd` LaunchAgent & Linux `systemd --user` unit, with `--serve` support for headless mobile remote recovery after reboot).
+
 ## 0.1.82
 
 ### Security & Dependencies
