@@ -26,6 +26,10 @@ function formatAge(epochMs: number): string {
   });
 }
 
+function plural(n: number, singular: string, pluralWord = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralWord}`;
+}
+
 export default function SnapshotsDialog({
   hasLiveSessions,
   onRestored,
@@ -115,136 +119,161 @@ export default function SnapshotsDialog({
     }
   }
 
+  const snapCount = data?.snapshots.length ?? 0;
+
   return (
     <Modal title="Workspace Snapshots" className="snapshots-modal" onClose={onClose}>
-      <p className="snapshots-sub">
-        Survives tmux server restarts and machine reboots.{" "}
-        {data
-          ? `Auto-restore is ${data.auto_restore ? "ON" : "OFF"}${
-              data.autosave_interval_secs > 0
-                ? ` · autosave every ${data.autosave_interval_secs}s`
-                : ""
-            }.`
-          : null}
-      </p>
-
-      <div className="snapshots-save-row">
-        <input
-          type="text"
-          value={label}
-          placeholder="Optional label (e.g. before-reboot)"
-          onChange={(e) => setLabel(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && hasLiveSessions && !busyId) {
-              e.preventDefault();
-              void handleSave();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="primary"
-          disabled={!hasLiveSessions || busyId !== null}
-          onClick={() => void handleSave()}
-        >
-          {busyId === "__save__" ? "Saving…" : "Save Now"}
-        </button>
+      <div className="snapshots-status-row">
+        <span className={`snapshots-pill ${data?.auto_restore ? "on" : "off"}`}>
+          <span className="snapshots-pill-dot" />
+          {data
+            ? `Auto-restore ${data.auto_restore ? "ON" : "OFF"}${
+                data.autosave_interval_secs > 0
+                  ? ` · Autosave ${data.autosave_interval_secs}s`
+                  : ""
+              }`
+            : "Checking status…"}
+        </span>
+        <span className="snapshots-sub">Survives tmux restarts &amp; reboots</span>
       </div>
 
-      <div className="snapshots-opts">
-        <label>
+      <div className="snapshots-section">
+        <div className="snapshots-section-label">Create Snapshot</div>
+        <div className="snapshots-save-row">
           <input
-            type="checkbox"
-            checked={resumePrograms}
-            onChange={(e) => setResumePrograms(e.target.checked)}
+            type="text"
+            value={label}
+            placeholder="Optional label (e.g. before-reboot)"
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && hasLiveSessions && !busyId) {
+                e.preventDefault();
+                void handleSave();
+              }
+            }}
           />
-          Resume AI agents &amp; trusted commands
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={restoreScrollback}
-            onChange={(e) => setRestoreScrollback(e.target.checked)}
-          />
-          Replay shell scrollback
-        </label>
+          <button
+            type="button"
+            className="primary snapshots-save-btn"
+            disabled={!hasLiveSessions || busyId !== null}
+            onClick={() => void handleSave()}
+          >
+            {busyId === "__save__" ? "Saving…" : "Save Now"}
+          </button>
+        </div>
       </div>
 
       {error && <div className="snapshots-error">{error}</div>}
 
-      <div className="snapshots-list">
-        {loading && <div className="snapshots-empty">Loading snapshots…</div>}
-        {!loading && (!data || data.snapshots.length === 0) && (
-          <div className="snapshots-empty">
-            No saved snapshots yet. Snapshots save automatically while sessions are running and on Quit.
+      <div className="snapshots-section">
+        <div className="snapshots-section-head">
+          <div className="snapshots-section-label">
+            Saved Snapshots{!loading ? ` (${snapCount})` : ""}
           </div>
-        )}
-        {!loading &&
-          data?.snapshots.map((snap) => {
-            const expanded = expandedId === snap.id;
-            return (
-              <div key={snap.id} className="snapshot-card">
-                <div className="snapshot-card-head">
-                  <button
-                    type="button"
-                    className="snapshot-card-info"
-                    onClick={() => setExpandedId(expanded ? null : snap.id)}
-                    title={new Date(snap.created_epoch_ms).toLocaleString()}
-                  >
-                    <div className="snapshot-card-title">
-                      <span className="snapshot-label">{snap.label || "snapshot"}</span>
-                      <span className="snapshot-age">{formatAge(snap.created_epoch_ms)}</span>
-                    </div>
-                    <div className="snapshot-meta">
-                      {snap.session_count}s · {snap.window_count}w · {snap.pane_count}p
-                      {snap.agent_count > 0 ? ` · ${snap.agent_count} agents` : ""}
-                      {snap.scrollback_count > 0 ? ` · ${snap.scrollback_count} scrollback` : ""}
-                    </div>
-                  </button>
-                  <div className="snapshot-card-actions">
+          <span className="snapshots-section-note">Restores missing sessions only</span>
+        </div>
+
+        <div className="snapshots-opts">
+          <label className="snapshots-check">
+            <input
+              type="checkbox"
+              checked={resumePrograms}
+              onChange={(e) => setResumePrograms(e.target.checked)}
+            />
+            <span>Resume AI agents &amp; trusted commands</span>
+          </label>
+          <label className="snapshots-check">
+            <input
+              type="checkbox"
+              checked={restoreScrollback}
+              onChange={(e) => setRestoreScrollback(e.target.checked)}
+            />
+            <span>Replay shell scrollback</span>
+          </label>
+        </div>
+
+        <div className="snapshots-list">
+          {loading && <div className="snapshots-empty">Loading snapshots…</div>}
+          {!loading && snapCount === 0 && (
+            <div className="snapshots-empty">
+              No saved snapshots yet. Snapshots save automatically while sessions are running and on Quit.
+            </div>
+          )}
+          {!loading &&
+            data?.snapshots.map((snap) => {
+              const expanded = expandedId === snap.id;
+              const stats = [
+                plural(snap.session_count, "session"),
+                plural(snap.window_count, "tab"),
+                plural(snap.pane_count, "pane"),
+              ];
+              if (snap.agent_count > 0) stats.push(plural(snap.agent_count, "agent"));
+              if (snap.scrollback_count > 0) stats.push(`${snap.scrollback_count} scrollback`);
+              return (
+                <div key={snap.id} className={`snapshot-card ${expanded ? "expanded" : ""}`}>
+                  <div className="snapshot-card-head">
                     <button
                       type="button"
-                      className="primary"
-                      disabled={busyId !== null}
-                      onClick={() => void handleRestore(snap)}
+                      className="snapshot-card-info"
+                      aria-expanded={expanded}
+                      onClick={() => setExpandedId(expanded ? null : snap.id)}
+                      title={new Date(snap.created_epoch_ms).toLocaleString()}
                     >
-                      {busyId === snap.id ? "Restoring…" : "Restore"}
-                    </button>
-                    <button
-                      type="button"
-                      className="ghost"
-                      disabled={busyId !== null}
-                      title="Delete snapshot"
-                      onClick={() => void handleDelete(snap)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
-                {expanded && (
-                  <div className="snapshot-sessions">
-                    {snap.sessions.map((s) => (
-                      <div key={s.name} className="snapshot-sess-row">
-                        <span className="snapshot-sess-name">{s.name}</span>
-                        <span className="snapshot-sess-meta">
-                          {s.window_count}w / {s.pane_count}p
-                          {s.agents.length > 0 ? ` (${s.agents.join(", ")})` : ""}
+                      <span className="snapshot-chevron" aria-hidden="true">
+                        {expanded ? "▾" : "▸"}
+                      </span>
+                      <span className="snapshot-card-text">
+                        <span className="snapshot-card-title">
+                          <span className="snapshot-label">{snap.label || "snapshot"}</span>
+                          <span className="snapshot-age">{formatAge(snap.created_epoch_ms)}</span>
                         </span>
-                      </div>
-                    ))}
+                        <span className="snapshot-meta">{stats.join(" · ")}</span>
+                      </span>
+                    </button>
+                    <div className="snapshot-card-actions">
+                      <button
+                        type="button"
+                        className="primary snapshot-restore-btn"
+                        disabled={busyId !== null}
+                        onClick={() => void handleRestore(snap)}
+                      >
+                        {busyId === snap.id ? "Restoring…" : "Restore"}
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost snapshot-del-btn"
+                        disabled={busyId !== null}
+                        title="Delete snapshot"
+                        aria-label={`Delete ${snap.label || "snapshot"}`}
+                        onClick={() => void handleDelete(snap)}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            );
-          })}
+                  {expanded && (
+                    <div className="snapshot-sessions">
+                      {snap.sessions.map((s) => (
+                        <div key={s.name} className="snapshot-sess-row">
+                          <span className="snapshot-sess-name">{s.name}</span>
+                          <span className="snapshot-sess-meta">
+                            {plural(s.window_count, "tab")} · {plural(s.pane_count, "pane")}
+                            {s.agents.length > 0 ? ` · ${s.agents.join(", ")}` : ""}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+        </div>
       </div>
 
-      <p className="hint">
-        Restore recreates missing sessions without clobbering already-running sessions. CLI:{" "}
-        <code>sparkmux save</code>, <code>sparkmux restore</code>, <code>sparkmux autostart install</code>.
-      </p>
-
-      <div className="modal-actions">
+      <div className="snapshots-footer">
+        <div className="snapshots-cli-hint">
+          CLI: <code>sparkmux save</code> · <code>restore</code> · <code>autostart install</code>
+        </div>
         <button type="button" onClick={onClose}>
           Close
         </button>
