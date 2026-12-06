@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.84
+
+### Bug Fixes
+
+- **macOS Startup Crash**: Fixed an immediate startup abort (`panic_cannot_unwind` in `did_finish_launching`) caused by spawning the workspace autosave loop with `tokio::spawn` from Tauri's synchronous `.setup()` hook instead of `tauri::async_runtime::spawn`.
+- **Early-Boot Autosave Safety**: Replaced `Instant::now() - Duration::from_secs(300)` in the autosave scrollback cadence tracker with `Option<Instant>` so launching within 5 minutes of system boot cannot underflow.
+
 ## 0.1.83
 
 ### Features & Improvements
