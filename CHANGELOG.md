@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.86
+
+### Bug Fixes & Improvements
+
+- **Snapshots List Scrolling & Card Layout**: Prevented snapshot cards from flexing/clipping vertically (`flex: 0 0 auto`) and made the snapshot list smoothly scrollable inside the modal with pinned header, restore options, and footer.
+- **Single Rolling Autosave & 5-Snapshot Cap**: Background autosaves now update a single rolling `autosave` slot in place (automatically collapsing legacy duplicate autosaves and preserving scrollback references between checkpoints), and lowered default `max_snapshots` from `10` to `5` (FIFO).
+- **Clear Autosaves Action**: Added a **Clear Autosaves** cleanup button in the Workspace Snapshots header backed by `clear_autosave_snapshots` in Tauri and WebSocket RPC.
+
 ## 0.1.85
 
 ### Bug Fixes & UI Polish
