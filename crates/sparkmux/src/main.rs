@@ -4,7 +4,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use color_eyre::eyre::{self, WrapErr};
 use sparkmux_core::{
-    gui_spawn_env, load_config, Config, ConfigOverrides, TmuxClient, DEFAULT_SESSION,
+    autostart_status, gui_spawn_env, install_autostart, load_config, uninstall_autostart,
+    AutostartOptions, Config, ConfigOverrides, TmuxClient, DEFAULT_SESSION,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -66,6 +67,87 @@ enum Commands {
         #[arg(long, env = "SPARKMUX_WEB_TOKEN")]
         token: Option<String>,
     },
+    /// Save a workspace snapshot (sessions, tabs, splits, cwds, agent resume IDs, and scrollback)
+    Save {
+        /// Optional human label for this snapshot
+        #[arg(short, long)]
+        label: Option<String>,
+        /// Skip capturing bounded scrollback tails for shell panes
+        #[arg(long)]
+        no_scrollback: bool,
+        /// Print snapshot summary as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Restore sessions, tabs, splits, cwds, and AI agents from a saved snapshot
+    Restore {
+        /// Snapshot ID to restore (defaults to latest for this socket)
+        #[arg(long)]
+        snapshot: Option<String>,
+        /// Do not auto-resume AI agents or allowlisted/OSC-7577 commands
+        #[arg(long)]
+        no_resume: bool,
+        /// Do not replay saved scrollback into shell panes
+        #[arg(long)]
+        no_scrollback: bool,
+        /// Merge missing sessions even if the tmux server already has live sessions
+        #[arg(long)]
+        force: bool,
+        /// Show what would be restored without mutating tmux
+        #[arg(long)]
+        dry_run: bool,
+        /// Exit 0 quietly when no saved snapshot exists (used by boot autostart)
+        #[arg(long)]
+        quiet_if_empty: bool,
+        /// Print restore report as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or prune saved workspace snapshots
+    Snapshots {
+        /// Delete older snapshots, keeping only the newest N
+        #[arg(long)]
+        prune: Option<usize>,
+        /// Print snapshots as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Manage OS boot autostart service (macOS launchd / Linux systemd --user)
+    Autostart {
+        #[command(subcommand)]
+        action: AutostartAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AutostartAction {
+    /// Install and enable the login/boot recovery service
+    Install {
+        /// Also keep `sparkmux serve` running after reboot for mobile remote access
+        #[arg(long)]
+        serve: bool,
+        /// Bind address when `--serve` is enabled
+        #[arg(short, long, default_value = "0.0.0.0")]
+        bind: String,
+        /// Port when `--serve` is enabled
+        #[arg(short, long, default_value_t = 7420)]
+        port: u16,
+        /// Print result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Disable and remove the login/boot recovery service
+    Uninstall {
+        /// Print result as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print current autostart service installation status
+    Status {
+        /// Print result as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> eyre::Result<ExitCode> {
@@ -97,9 +179,36 @@ fn main() -> eyre::Result<ExitCode> {
             .map_err(|err| eyre::eyre!(err))?;
             Ok(ExitCode::SUCCESS)
         }
+        Some(Commands::Save {
+            label,
+            no_scrollback,
+            json,
+        }) => cmd_save(&cfg, label, !no_scrollback, json),
+        Some(Commands::Restore {
+            snapshot,
+            no_resume,
+            no_scrollback,
+            force,
+            dry_run,
+            quiet_if_empty,
+            json,
+        }) => cmd_restore(
+            &cfg,
+            sparkmux_desktop_lib::workspace_snapshot::RestoreOptions {
+                snapshot_id: snapshot,
+                resume_programs: !no_resume,
+                restore_scrollback: !no_scrollback,
+                force,
+                dry_run,
+            },
+            quiet_if_empty,
+            json,
+        ),
+        Some(Commands::Snapshots { prune, json }) => cmd_snapshots(&cfg, prune, json),
+        Some(Commands::Autostart { action }) => cmd_autostart(&cfg, action),
         None => {
             eprintln!(
-                "sparkmux {} — desktop app is the UI.\n\nUsage: sparkmux <COMMAND>\n\nCommands:\n  dump      Print the session tree as JSON\n  version   sparkmux + tmux version\n  doctor    Socket and session status\n  serve     Web/PWA server (default bind 0.0.0.0:7420; use --bind 127.0.0.1 for loopback)\n\nOptions:\n  -L, --socket-name <NAME>  tmux -L (default: sparkmux)\n      --system              Use the default tmux server\n",
+                "sparkmux {} — desktop app is the UI.\n\nUsage: sparkmux <COMMAND>\n\nCommands:\n  dump       Print the session tree as JSON\n  version    sparkmux + tmux version\n  doctor     Socket, session, and snapshot status\n  serve      Web/PWA server (default bind 0.0.0.0:7420; use --bind 127.0.0.1 for loopback)\n  save       Save a workspace snapshot for restart/reboot recovery\n  restore    Restore sessions, tabs, splits, cwds, and AI agents from a snapshot\n  snapshots  List or prune saved workspace snapshots\n  autostart  Install/remove OS boot service (macOS launchd / Linux systemd)\n\nOptions:\n  -L, --socket-name <NAME>  tmux -L (default: sparkmux)\n      --system              Use the default tmux server\n",
                 env!("CARGO_PKG_VERSION")
             );
             Ok(ExitCode::from(2))
@@ -217,7 +326,213 @@ fn cmd_doctor(cfg: &Config) -> eyre::Result<ExitCode> {
         }
         Err(e) => println!("sessions: {e}"),
     }
+    println!(
+        "auto-restore: {} (autosave: {}s)",
+        if cfg.auto_restore { "on" } else { "off" },
+        cfg.autosave_interval_secs
+    );
+    match sparkmux_desktop_lib::cli_list_snapshots(cfg) {
+        Ok(snaps) => {
+            println!("saved snapshots: {}", snaps.len());
+            if let Some(latest) = snaps.first() {
+                println!(
+                    "  latest: {} ({}s / {}w / {}p / {} agents)",
+                    latest.id,
+                    latest.session_count,
+                    latest.window_count,
+                    latest.pane_count,
+                    latest.agent_count
+                );
+            }
+        }
+        Err(e) => println!("saved snapshots: ({e})"),
+    }
+    match autostart_status() {
+        Ok(st) => println!(
+            "autostart ({}): {} ({})",
+            st.platform,
+            if st.installed {
+                st.mode.as_deref().unwrap_or("installed")
+            } else {
+                "not installed"
+            },
+            st.service_path.display()
+        ),
+        Err(e) => println!("autostart: ({e})"),
+    }
     Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_save(
+    cfg: &Config,
+    label: Option<String>,
+    include_scrollback: bool,
+    as_json: bool,
+) -> eyre::Result<ExitCode> {
+    let client = make_client(cfg).wrap_err("failed to find tmux")?;
+    let label = label.or_else(|| Some("manual".into()));
+    match sparkmux_desktop_lib::cli_save_snapshot(&client, cfg, label, include_scrollback)
+        .map_err(|e| eyre::eyre!(e))?
+    {
+        Some(summary) => {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            } else {
+                println!(
+                    "Saved snapshot {} ({} sessions, {} tabs, {} panes, {} agents, {} scrollbacks)",
+                    summary.id,
+                    summary.session_count,
+                    summary.window_count,
+                    summary.pane_count,
+                    summary.agent_count,
+                    summary.scrollback_count
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        None => {
+            if as_json {
+                println!("null");
+            } else {
+                eprintln!("No active tmux sessions on this socket to save.");
+            }
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+fn cmd_restore(
+    cfg: &Config,
+    opts: sparkmux_desktop_lib::workspace_snapshot::RestoreOptions,
+    quiet_if_empty: bool,
+    as_json: bool,
+) -> eyre::Result<ExitCode> {
+    let client = make_client(cfg).wrap_err("failed to find tmux")?;
+    match sparkmux_desktop_lib::cli_restore_snapshot(&client, cfg, &opts)
+        .map_err(|e| eyre::eyre!(e))?
+    {
+        Some(report) => {
+            if as_json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("{} [{}]", report.summary, report.snapshot_id);
+                for warn in &report.warnings {
+                    eprintln!("warning: {warn}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        None => {
+            if quiet_if_empty {
+                return Ok(ExitCode::SUCCESS);
+            }
+            if as_json {
+                println!("null");
+            } else {
+                eprintln!("No saved workspace snapshots found for this socket.");
+            }
+            Ok(ExitCode::from(1))
+        }
+    }
+}
+
+fn cmd_snapshots(cfg: &Config, prune: Option<usize>, as_json: bool) -> eyre::Result<ExitCode> {
+    if let Some(keep) = prune {
+        let removed =
+            sparkmux_desktop_lib::cli_prune_snapshots(keep).map_err(|e| eyre::eyre!(e))?;
+        if !as_json {
+            println!("Pruned {removed} old snapshot(s), keeping up to {keep}.");
+        }
+    }
+    let snaps = sparkmux_desktop_lib::cli_list_snapshots(cfg).map_err(|e| eyre::eyre!(e))?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&snaps)?);
+        return Ok(ExitCode::SUCCESS);
+    }
+    if snaps.is_empty() {
+        println!("No saved workspace snapshots.");
+        return Ok(ExitCode::SUCCESS);
+    }
+    for s in snaps {
+        let label = s.label.as_deref().unwrap_or("-");
+        println!(
+            "{}  [{}]  {}s/{}w/{}p  {} agents  {} scrollbacks",
+            s.id,
+            label,
+            s.session_count,
+            s.window_count,
+            s.pane_count,
+            s.agent_count,
+            s.scrollback_count
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_autostart(cfg: &Config, action: AutostartAction) -> eyre::Result<ExitCode> {
+    match action {
+        AutostartAction::Install {
+            serve,
+            bind,
+            port,
+            json,
+        } => {
+            let bin = std::env::current_exe().wrap_err("could not locate sparkmux binary")?;
+            let st = install_autostart(&AutostartOptions {
+                sparkmux_bin: bin,
+                serve,
+                bind,
+                port,
+                socket_name: cfg.socket_name.clone(),
+            })
+            .wrap_err("failed to install autostart service")?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&st)?);
+            } else {
+                println!(
+                    "Installed {} autostart ({}) at {}",
+                    st.platform,
+                    st.mode.as_deref().unwrap_or("restore"),
+                    st.service_path.display()
+                );
+                if let Some(detail) = st.detail {
+                    println!("  {detail}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        AutostartAction::Uninstall { json } => {
+            let st = uninstall_autostart().wrap_err("failed to uninstall autostart service")?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&st)?);
+            } else {
+                println!(
+                    "Removed {} autostart ({})",
+                    st.platform,
+                    st.service_path.display()
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        AutostartAction::Status { json } => {
+            let st = autostart_status().wrap_err("failed to query autostart status")?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&st)?);
+            } else {
+                println!(
+                    "{}: {} ({})",
+                    st.platform,
+                    if st.installed {
+                        st.mode.as_deref().unwrap_or("installed")
+                    } else {
+                        "not installed"
+                    },
+                    st.service_path.display()
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }
 
 fn init_tracing(verbose: bool) {

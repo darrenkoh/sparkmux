@@ -13,10 +13,15 @@ use crate::control;
 use crate::error::{map_error, too_old};
 use crate::state::{persist_last_session, ActiveTarget, AppState, ServerPushEvent};
 use crate::window_label;
+use crate::workspace_snapshot::{
+    self, CaptureOptions, RestoreOptions, RestoreReport, SnapshotSummary,
+};
 
 /// A stuck tmux server must not pin the UI. Blocking `TmuxClient::run` calls
 /// happen off the `AppState` lock and fail closed after this bound.
 const TMUX_BLOCKING_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longer bound for full workspace snapshot save/restore across many sessions/panes.
+const WORKSPACE_IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// Hidden agent windows that need a fresh transcript on this poll.
 const MAX_ATTENTION_READS: usize = 8;
 
@@ -29,6 +34,18 @@ where
         Ok(Ok(result)) => result,
         Ok(Err(err)) => Err(err.to_string()),
         Err(_) => Err("tmux command timed out".into()),
+    }
+}
+
+async fn off_lock_long<T, F>(op: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    match tokio::time::timeout(WORKSPACE_IO_TIMEOUT, tokio::task::spawn_blocking(op)).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(err)) => Err(err.to_string()),
+        Err(_) => Err("workspace operation timed out".into()),
     }
 }
 
@@ -170,24 +187,89 @@ async fn apply_auto_labels(client: TmuxClient, snap: &mut Snapshot) {
 }
 
 pub async fn ensure_ready_core(state: &AppState) -> Result<Snapshot, String> {
-    let (client, spawn, default_session) = {
+    let (client, spawn, config, stopped, osc_token) = {
         let mut inner = state.inner.lock().await;
         let spawn = inner.spawn.clone();
-        let default_session = inner.config.default_session.clone();
+        let config = inner.config.clone();
+        let stopped = inner.stopped;
         let client = inner.ensure_client()?.clone();
-        (client, spawn, default_session)
+        (client, spawn, config, stopped, state.osc7577_token.clone())
     };
     let ready = client.clone();
-    let mut snap = off_lock(move || {
+    let (mut snap, restored_report) = off_lock_long(move || {
         check_version(&ready)?;
-        ready
-            .ensure_ready(&spawn, &default_session)
-            .map_err(|e| map_error(&e))
+        match ready.snapshot() {
+            Ok(s) if !s.sessions.is_empty() => {
+                let _ = ready.pin_server_alive();
+                if let Some(tok) = osc_token.as_deref() {
+                    let _ = ready.set_environment(sparkmux_core::OSC7577_ENV_TOKEN, tok);
+                }
+                return Ok((s, None));
+            }
+            Ok(_) | Err(sparkmux_core::Error::ServerDown(_)) => {}
+            Err(e) => return Err(map_error(&e)),
+        }
+
+        // Server is down or empty on cold start: attempt auto-restore if enabled and not explicitly stopped.
+        let mut restored: Option<RestoreReport> = None;
+        if config.auto_restore && !stopped {
+            if let Ok(dir) = workspace_snapshot::snapshots_dir() {
+                let sock = ready
+                    .socket_name()
+                    .map(ToString::to_string)
+                    .or_else(|| config.socket_name.clone())
+                    .unwrap_or_else(|| SOCKET_NAME.to_string());
+                if let Some(saved) = workspace_snapshot::load_latest_snapshot(&dir, Some(&sock)) {
+                    match workspace_snapshot::restore_workspace(
+                        &ready,
+                        &dir,
+                        &saved,
+                        &spawn,
+                        &config,
+                        &RestoreOptions::default(),
+                    ) {
+                        Ok(report) if report.sessions_restored > 0 => {
+                            tracing::info!(
+                                snapshot_id = %report.snapshot_id,
+                                summary = %report.summary,
+                                "auto-restored workspace after server restart/reboot"
+                            );
+                            restored = Some(report);
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            tracing::warn!(%err, "workspace auto-restore failed; falling back to default session");
+                        }
+                    }
+                }
+            }
+        }
+
+        let snap = if restored.is_some() {
+            ready.snapshot().map_err(|e| map_error(&e))?
+        } else {
+            ready
+                .ensure_ready(&spawn, &config.default_session)
+                .map_err(|e| map_error(&e))?
+        };
+        if let Some(tok) = osc_token.as_deref() {
+            let _ = ready.set_environment(sparkmux_core::OSC7577_ENV_TOKEN, tok);
+        }
+        Ok((snap, restored))
     })
     .await?;
     {
         let mut inner = state.inner.lock().await;
         inner.stopped = false;
+        if let Some(report) = restored_report {
+            if let Some(active) = report.active_session.as_deref() {
+                inner.config.last_session = Some(active.to_string());
+                let _ = persist_last_session(active);
+            }
+            if let Ok(mut notice) = state.restore_notice.lock() {
+                *notice = Some(report.summary);
+            }
+        }
     }
     apply_auto_labels(client, &mut snap).await;
     annotate_attention(state, snap).await
@@ -621,6 +703,12 @@ pub async fn focus_pane_core(state: &AppState, pane_id: String) -> Result<(), St
 }
 
 pub async fn stop_server_core(app: Option<&AppHandle>, state: &AppState) -> Result<(), String> {
+    // Capture a full workspace snapshot right before killing the tmux server so the user can restore.
+    let _ = tokio::time::timeout(
+        Duration::from_secs(2),
+        save_workspace_snapshot_core(state, Some("stop-server".into()), true),
+    )
+    .await;
     control::disconnect_core(state).await?;
     let client = {
         let inner = state.inner.lock().await;
@@ -953,6 +1041,283 @@ pub fn open_popout_window(
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub struct WorkspaceSnapshotsResponse {
+    pub snapshots: Vec<SnapshotSummary>,
+    pub auto_restore: bool,
+    pub autosave_interval_secs: u64,
+    pub snapshots_dir: String,
+}
+
+pub async fn save_workspace_snapshot_core(
+    state: &AppState,
+    label: Option<String>,
+    include_scrollback: bool,
+) -> Result<Option<SnapshotSummary>, String> {
+    let (client, config, active_session, osc_reports) = {
+        let mut inner = state.inner.lock().await;
+        let client = inner.ensure_client()?.clone();
+        let config = inner.config.clone();
+        let active = inner.attached_session.clone().or_else(|| {
+            state
+                .active_target
+                .lock()
+                .ok()
+                .map(|t| t.session_name.clone())
+                .filter(|s| !s.is_empty())
+        });
+        let reports = state
+            .osc7577_reports
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        (client, config, active, reports)
+    };
+
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let roots = crate::artifacts::default_roots();
+    let capture_opts = CaptureOptions {
+        label,
+        include_scrollback,
+        active_session,
+    };
+    let max_snapshots = config.max_snapshots;
+    let res = off_lock_long(move || {
+        let Some((ws, scrollbacks)) = workspace_snapshot::capture_workspace(
+            &client,
+            &config,
+            &capture_opts,
+            &osc_reports,
+            &roots,
+        )?
+        else {
+            return Ok(None);
+        };
+        let fp = ws.fingerprint();
+        let summary = ws.summarize();
+        workspace_snapshot::write_snapshot(&dir, &ws, &scrollbacks, max_snapshots)?;
+        Ok(Some((summary, fp)))
+    })
+    .await?;
+
+    if let Some((summary, fp)) = res {
+        if let Ok(mut guard) = state.last_autosave_fingerprint.lock() {
+            *guard = Some(fp);
+        }
+        Ok(Some(summary))
+    } else {
+        Ok(None)
+    }
+}
+
+pub async fn list_workspace_snapshots_core(
+    state: &AppState,
+) -> Result<WorkspaceSnapshotsResponse, String> {
+    let config = {
+        let inner = state.inner.lock().await;
+        inner.config.clone()
+    };
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let sock = config
+        .socket_name
+        .clone()
+        .unwrap_or_else(|| SOCKET_NAME.to_string());
+    let dir_str = dir.display().to_string();
+    let snapshots =
+        off_lock(move || Ok(workspace_snapshot::list_snapshots(&dir, Some(&sock)))).await?;
+    Ok(WorkspaceSnapshotsResponse {
+        snapshots,
+        auto_restore: config.auto_restore,
+        autosave_interval_secs: config.autosave_interval_secs,
+        snapshots_dir: dir_str,
+    })
+}
+
+pub async fn restore_workspace_snapshot_core(
+    state: &AppState,
+    opts: RestoreOptions,
+) -> Result<RestoreReport, String> {
+    let (client, spawn, config) = {
+        let mut inner = state.inner.lock().await;
+        let client = inner.ensure_client()?.clone();
+        let spawn = inner.spawn.clone();
+        let config = inner.config.clone();
+        (client, spawn, config)
+    };
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let sock = client
+        .socket_name()
+        .map(ToString::to_string)
+        .or_else(|| config.socket_name.clone())
+        .unwrap_or_else(|| SOCKET_NAME.to_string());
+
+    let dry_run = opts.dry_run;
+    let report = off_lock_long(move || {
+        check_version(&client)?;
+        let saved = match opts.snapshot_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(id) => workspace_snapshot::load_snapshot(&dir, id)?,
+            None => workspace_snapshot::load_latest_snapshot(&dir, Some(&sock))
+                .ok_or_else(|| "no saved workspace snapshots found".to_string())?,
+        };
+        workspace_snapshot::restore_workspace(&client, &dir, &saved, &spawn, &config, &opts)
+    })
+    .await?;
+
+    if !dry_run && report.sessions_restored > 0 {
+        let mut inner = state.inner.lock().await;
+        inner.stopped = false;
+        if let Some(active) = report.active_session.as_deref() {
+            inner.config.last_session = Some(active.to_string());
+            let _ = persist_last_session(active);
+        }
+        drop(inner);
+        let _ = state.events_tx.send(ServerPushEvent::TreeDirty);
+        if let Some(app) = state.app_handle() {
+            let _ = app.emit("tree-dirty", ());
+        }
+    }
+    Ok(report)
+}
+
+pub async fn delete_workspace_snapshot_core(id: String) -> Result<(), String> {
+    let dir = workspace_snapshot::snapshots_dir()?;
+    off_lock(move || workspace_snapshot::delete_snapshot(&dir, &id)).await
+}
+
+pub fn consume_restore_notice_core(state: &AppState) -> Option<String> {
+    state
+        .restore_notice
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
+/// Background periodic autosaver. Writes only when the workspace fingerprint changes
+/// (and refreshes bounded shell scrollback at most once every 5 minutes).
+pub fn spawn_autosave_loop(state: AppState) {
+    tokio::spawn(async move {
+        let interval_secs = {
+            let inner = state.inner.lock().await;
+            inner.config.autosave_interval_secs
+        };
+        if interval_secs == 0 {
+            return;
+        }
+        let tick = Duration::from_secs(interval_secs.max(10));
+        let scrollback_cadence = Duration::from_secs(300);
+        let mut last_scrollback = Instant::now() - scrollback_cadence;
+
+        // Initial settle delay so startup/restore finishes before the first autosave.
+        tokio::time::sleep(Duration::from_secs(15)).await;
+
+        loop {
+            let should_run = {
+                let inner = state.inner.lock().await;
+                !inner.stopped && inner.client.is_some()
+            };
+            if should_run {
+                let due_scrollback = last_scrollback.elapsed() >= scrollback_cadence;
+                if let Err(err) = autosave_once(&state, due_scrollback).await {
+                    tracing::debug!(%err, "background workspace autosave skipped");
+                } else if due_scrollback {
+                    last_scrollback = Instant::now();
+                }
+            }
+            tokio::time::sleep(tick).await;
+        }
+    });
+}
+
+async fn autosave_once(state: &AppState, include_scrollback: bool) -> Result<(), String> {
+    let (client, config, active_session, osc_reports, prev_fp) = {
+        let inner = state.inner.lock().await;
+        let Some(client) = inner.client.clone() else {
+            return Ok(());
+        };
+        let config = inner.config.clone();
+        let active = inner.attached_session.clone();
+        let reports = state
+            .osc7577_reports
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let prev = state
+            .last_autosave_fingerprint
+            .lock()
+            .ok()
+            .and_then(|g| g.clone());
+        (client, config, active, reports, prev)
+    };
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let roots = crate::artifacts::default_roots();
+    let capture_opts = CaptureOptions {
+        label: Some("autosave".into()),
+        include_scrollback,
+        active_session,
+    };
+    let max_snapshots = config.max_snapshots;
+    let updated_fp = off_lock_long(move || {
+        let Some((ws, scrollbacks)) = workspace_snapshot::capture_workspace(
+            &client,
+            &config,
+            &capture_opts,
+            &osc_reports,
+            &roots,
+        )?
+        else {
+            return Ok(None);
+        };
+        let fp = ws.fingerprint();
+        if prev_fp.as_deref() == Some(fp.as_str()) && !include_scrollback {
+            return Ok(None);
+        }
+        workspace_snapshot::write_snapshot(&dir, &ws, &scrollbacks, max_snapshots)?;
+        Ok(Some(fp))
+    })
+    .await?;
+
+    if let Some(fp) = updated_fp {
+        if let Ok(mut guard) = state.last_autosave_fingerprint.lock() {
+            *guard = Some(fp);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn workspace_snapshots(
+    state: State<'_, AppState>,
+) -> Result<WorkspaceSnapshotsResponse, String> {
+    list_workspace_snapshots_core(&state).await
+}
+
+#[tauri::command]
+pub async fn save_workspace_snapshot(
+    state: State<'_, AppState>,
+    label: Option<String>,
+    include_scrollback: Option<bool>,
+) -> Result<Option<SnapshotSummary>, String> {
+    save_workspace_snapshot_core(&state, label, include_scrollback.unwrap_or(true)).await
+}
+
+#[tauri::command]
+pub async fn restore_workspace_snapshot(
+    state: State<'_, AppState>,
+    options: Option<RestoreOptions>,
+) -> Result<RestoreReport, String> {
+    restore_workspace_snapshot_core(&state, options.unwrap_or_default()).await
+}
+
+#[tauri::command]
+pub async fn delete_workspace_snapshot(id: String) -> Result<(), String> {
+    delete_workspace_snapshot_core(id).await
+}
+
+#[tauri::command]
+pub fn consume_restore_notice(state: State<'_, AppState>) -> Option<String> {
+    consume_restore_notice_core(&state)
 }
 
 #[cfg(test)]

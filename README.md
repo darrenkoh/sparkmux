@@ -1,123 +1,62 @@
 <div align="center">
 
-# ⚡ S P A R K M U X
+# ⚡ Sparkmux
 
-**MISSION CONTROL FOR THE AUTONOMOUS AI AGENT ERA**
+**A native `tmux` desktop workspace and mobile remote built for AI coding agents.**
 
 [![Release](https://img.shields.io/github/v/release/darrenkoh/sparkmux?color=7aa2f7&label=release&style=flat-square)](https://github.com/darrenkoh/sparkmux/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon%20%7C%20Linux%20ARM64-orange.svg?style=flat-square)](https://github.com/darrenkoh/sparkmux/releases)
 [![tmux 3.2+](https://img.shields.io/badge/tmux-3.2%2B-green.svg?style=flat-square)](https://github.com/tmux/tmux)
-[![Rust](https://img.shields.io/badge/Engine-Rust%20%7C%20Tauri%202-purple.svg?style=flat-square)](https://tauri.app/)
 [![GitHub Stars](https://img.shields.io/github/stars/darrenkoh/sparkmux?style=social)](https://github.com/darrenkoh/sparkmux)
 
-`▣ PRIVATE TMUX (-L sparkmux)` · `⚡ CONTROL-MODE I/O` · `🌐 3D AREA MAP` · `◈ STATS HUD` · `⬡ GITS & CHRONICLE` · `📱 MOBILE PWA`
+[Quick Start](#quick-start) · [Supported Agents](#supported-agents) · [Features](#features) · [Mobile Remote](#mobile-remote) · [Shortcuts & CLI](#shortcuts--cli) · [Architecture](#architecture)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/darrenkoh/sparkmux/main/scripts/install.sh | bash
-```
+<br/>
 
-[![Sparkmux Live Workflow Demo](docs/sparkmux-demo.gif)](docs/sparkmux-demo.mp4)
+![Sparkmux Desktop Workspace](docs/screenshot.png)
 
-*Tiled native `xterm.js` panes, live agent follower, and WebGL2 3D topography · [Watch HD Video](docs/sparkmux-demo.mp4)*
+*Real tiled `tmux` terminals paired with an Agent Board, Prompt Logs, live token/cost telemetry, and a 3D Area Map.*
 
 </div>
 
 ---
 
-## `01 // SYSTEM OVERVIEW`
+## Quick Start
 
-Traditional terminal multiplexers were built decades before autonomous coding agents existed. When you run **Grok Build**, **Claude Code**, or **Google Antigravity CLI**, raw terminal scrollback cannot surface reasoning chains, subagent trees, token burn, or multi-file git churn.
+Sparkmux runs on **macOS (Apple Silicon)** and **Linux (ARM64 / Ubuntu 24.04)** and requires **tmux 3.2+**.
 
-**sparkmux** pairs a dedicated, persistent `tmux -L sparkmux` server with a real-time sci-fi telemetry deck:
-
-| Subsystem | Signal Source | Capability |
-| :--- | :--- | :--- |
-| **▣ Tiled Workspace** | `tmux -C` control pipes | True `xterm.js` panes matching `window_layout`, persistent background daemon, auto-named CLI tabs, and a live **Agent Board** (`Waiting`, `Running`, `Finished`, `Failed`). |
-| **📋 Output Logs** | Read-only CLI transcripts | Docked prompt cards, collapsible reasoning & tool trees, one-click editor links, and SSH-jailed remote transcript staging. |
-| **🌐 3D Area Map** | 4-channel WebGL2 sensor | Live terrain across **User**, **Think**, **Reply**, and **Tool** channels in **Rect** (Cartesian ridge) or **Globe** (polar radar ping) modes with idle-gap folding. |
-| **◈ Stats HUD** | Incremental token follower | 3D neural synaptogenesis, token spectrum (`Cache` / `Input` / `Reason` / `Out`), tool latency matrix, subagent rollups, model quota halos, and AWS Bedrock USD cost. |
-| **⬡ Gits & Chronicle** | Git worktree + agent turns | 5 interactive canvas layouts (`Grid`, `Pipeline`, `Modules`, `Impact`, `Radial`), turn-by-turn **Chronicle** transit timeline, and unified/split diff studio. |
-| **📱 Mobile Command** | Embedded Axum `/ws` | Run `sparkmux-desktop --serve` to project the full UI to iPhone, iPad, or foldable screens with a tactile `tmux` KeyBar. |
-
----
-
-## `02 // VISUAL SHOWCASE`
-
-### `01` · `▣` Private tmux Workspace & Agent Board
-
-![Sparkmux desktop workspace](docs/screenshot.png)
-
-- **Isolated & Persistent**: Exclusively owns `tmux -L sparkmux` (attach externally anytime via `tmux -L sparkmux attach`). Quitting the GUI detaches cleanly—your shells and agents keep running in the background.
-- **Agent Attention Board & Output Logs**: Monitors all Grok, Claude, and Antigravity panes, surfaces pending questions with OS notifications when an agent is **Waiting on you**, and docks structured **Output** prompt/reasoning/tool cards beside the terminal.
-- **Live Quota & Hardware Pills**: Auto-labels `shell` tabs with the running CLI version, quotes dropped file paths, and displays model quota countdowns (`5h`, `Wk`, or AWS Bedrock USD), Sparkmux RSS/CPU sparklines, and shell command recipes (`?`) in the status bar.
-
----
-
-### `02` · `🌐` 3D Area Map & Mini Stat
-
-![3D Area Map](docs/terrain-3d.gif)
-
-- **4-Channel WebGL2 Topography**: Streams **User**, **Think**, **Reply**, and **Tool** activity onto a Cartesian ridge (**Rect**) or polar radar ring (**Globe**) with Spectral/Mono shaders and outward radar pings.
-- **Idle-Gap Time Folding**: Compresses quiet stretches into compact seams across a 30-minute sliding window so multi-hour sessions stay readable—scrub history or jump back to live.
-- **Docked Mini Stat Deck**: Keep live model identity, turn count, average turn time, TTFT, token/cache totals, code deltas, and subagent counts docked directly above the 3D terrain.
-
----
-
-### `03` · `◈` Stats HUD (Mission Control)
-
-![Sparkmux Stats HUD](docs/stats-hud.png)
-
-- **3D Neural Cortex & Token Spectrum**: Visualize synaptic links between prompts, thinking blocks, replies, and tools alongside **2D Stack**, **Burst**, and **Arc Gauge** token breakdowns.
-- **Tool Matrix & Subagent Rollups**: Track per-tool call counts, average latency, error rates, and spawned child agents without skewing your top-level prompt turn metrics.
-- **Multi-Monitor Popout**: Toggle between **Current Task** and **Tab Cumulative** counters, filter the raw event stream, or pop **◈ Stats** into a standalone window pinned to a target pane.
-
----
-
-### `04` · `⬡` Gits, Chronicle & Diff Studio
-
-![Gits canvas and diff](docs/gits-canvas.png)
-
-- **5 Interactive Graph Layouts**: Map dirty git files and active session edits across **Grid**, **Pipeline**, **Modules** (directory clusters), **Impact** (churn), and **Radial** dependency graphs.
-- **Instant Diff & Full-Text Search**: Filter changed lines (`⚡ DIFF`) or the entire working tree (`📄 FULL`) with live card markers and a resizable unified or side-by-side diff studio.
-- **Chronicle Time-Travel & Git History**: Scrub through every mutating agent turn in **Chronicle**'s revision deck, or switch to **History** to inspect branch commits and clean worktrees.
-
----
-
-## `03 // SYSTEM ARCHITECTURE`
-
-![Sparkmux Architecture Topology](docs/architecture.png)
-
-> [!IMPORTANT]
-> **Core Architectural Invariants**
-> - **Isolated Socket**: Owns `-L sparkmux` exclusively; your default tmux server remains untouched.
-> - **Pure Control Mode**: Live terminal bytes stream via `%output` and `send-keys -H`—no `capture-pane` polling or pseudo-PTY wrappers.
-> - **Read-Only Telemetry & SSH Jail**: External agent directories (`~/.grok`, `~/.claude`, `~/.gemini`) are never modified, and `ssh` panes never bind local host transcripts.
-
----
-
-## `04 // DEPLOYMENT & OPERATIONS`
-
-Requires **tmux 3.2+** on **macOS (Apple Silicon)** or **Linux (ARM64 / DGX Spark / Ubuntu 24.04)**.
+### 1. Install
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/darrenkoh/sparkmux/main/scripts/install.sh | bash
 ```
 
-<details>
-<summary><b>📦 Manual Install, Source Build & Auto-Updates</b></summary>
+### 2. Launch & run any coding agent
 
-#### Installer Flags
+1. Open **Sparkmux**. It starts its own isolated tmux server (`tmux -L sparkmux`), leaving your existing `tmux` sessions untouched.
+2. Start **Claude Code**, **Grok Build**, **Antigravity CLI**, or **Factory Droid** in any tab.
+3. Sparkmux automatically labels the tab, tracks agent status in the **Agents** sidebar, and opens **Logs**, **Stats**, and **GIT** panels in the bottom-right status bar.
+4. Quitting the app detaches cleanly — your shells and running agents keep working in the background (`tmux -L sparkmux attach` anytime).
+
+### 3. Pair your phone *(optional)*
+
+Click **Remote** in the bottom-right status bar (or run `sparkmux serve`) and scan the QR code to monitor and reply to agents from iPhone or iPad.
+
+<details>
+<summary><b>Manual Install (DMG / .deb), Build from Source & Auto-Updates</b></summary>
+
+#### Installer flags
 | Flag | Effect |
 | :--- | :--- |
-| `--from-source` | Compile locally with Cargo and npm instead of fetching a release binary |
-| `--skip-tmux` | Skip automatic `tmux 3.2+` check/installation |
+| `--from-source` | Build locally with Cargo and npm instead of downloading a release binary |
+| `--skip-tmux` | Skip the automatic `tmux 3.2+` check/install |
 | `--prefix DIR` | Custom Linux user-install prefix (default `~/.local`) |
 
 #### macOS (Apple Silicon)
 1. `brew install tmux`
-2. Download the latest `.dmg` from [Releases](https://github.com/darrenkoh/sparkmux/releases) and drag **Sparkmux.app** to `Applications`.
-3. **First launch**: Right-click `Sparkmux.app` → **Open** → **Open** to bypass Gatekeeper for unsigned release builds.
+2. Download the `.dmg` from [Releases](https://github.com/darrenkoh/sparkmux/releases) and drag **Sparkmux.app** to **Applications**.
+3. **First launch**: Right-click `Sparkmux.app` → **Open** → **Open** to bypass Gatekeeper for unsigned builds.
 
 #### Linux (ARM64 / DGX Spark)
 ```bash
@@ -125,97 +64,167 @@ sudo apt-get update && sudo apt-get install -y tmux
 sudo dpkg -i sparkmux-desktop_*.deb
 ```
 
-#### Build from Source
-Requires **Rust 1.88+**, **Node.js 20.19+ / 22.12+**, **tmux 3.2+** (plus `libwebkit2gtk-4.1-dev` on Linux).
+#### Build from source
+Requires **Rust 1.88+**, **Node.js 20.19+ / 22.12+**, and **tmux 3.2+** (plus `libwebkit2gtk-4.1-dev` on Linux).
+
 ```bash
 git clone https://github.com/darrenkoh/sparkmux.git && cd sparkmux
 ./scripts/install.sh --from-source
 
-# Or run the live Tauri dev loop:
+# Or run the live Tauri dev server:
 cd apps/desktop && npm install && npm run tauri dev
 ```
 *macOS tip*: If Cargo reports an Xcode license error, run `export DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 
-#### Auto-Updates
-Packaged builds check GitHub Releases on launch (**Update Now** downloads, installs, and relaunches while keeping `tmux -L sparkmux` running).
+#### Auto-updates
+Packaged builds check GitHub Releases on launch. Clicking **Update Now** downloads, installs, and relaunches without stopping your `tmux -L sparkmux` server.
 
 </details>
 
-<details>
-<summary><b>📱 iPhone, iPad & Foldable Remote HUD (<code>--serve</code>)</b></summary>
+---
 
-Project your desktop workspace to any mobile browser over LAN or Tailscale while `tmux`, `git`, and agent CLIs stay on the host.
+## Supported Agents
 
-1. Click **Remote** in the bottom-right status bar, or run from a terminal:
-   ```bash
-   sparkmux-desktop --serve                         # Headless server on 0.0.0.0:7420
-   SPARKMUX_SERVE=1 sparkmux-desktop                # Desktop GUI + web server together
-   sparkmux-desktop --serve --bind 100.64.1.2 -p 7420
-   ```
-2. Scan the QR code (or open the printed pairing URL). The first visit exchanges `?token=` for a 30-day `sparkmux_session` cookie (backed by `web_token`, mode `0600` in your config dir) so you can **Add to Home Screen** in Safari as a full-screen PWA. Override per-run with `--token` or `SPARKMUX_WEB_TOKEN`.
+Sparkmux watches agent transcripts **100% read-only** — it never writes into external CLI directories, and `ssh` panes are jailed so they never read local host logs.
 
-| Posture Layout | Trigger | Interface Adaptation |
+| Coding Agent | Read-Only Source | Highlights |
 | :--- | :--- | :--- |
-| **Phone** | Width `< 680px` | Single-pane focus with **Tile** toggle, slide-over **Sessions**, and bottom sheets for Logs, Stats, and Gits. |
-| **iPad** | Tablet landscape | Full 3-column desktop deck with touch-sized splitters and standalone `?window=stats` / `?window=gits` views. |
-| **Duo Book / Clamshell** | Foldable dual-screen | Splits terminal + KeyBar opposite the 3D Map, Logs, and Gits around the hinge. |
+| **Claude Code** | `~/.claude` | Per-pane PID isolation across tabs, Plan Mode attention alerts, child subagent rollups, and AWS Bedrock cost + 1h cache pricing |
+| **Grok Build** | `~/.grok` | Live prompt/thinking/tool feed, token & cache efficiency metrics, and quota tracking |
+| **Antigravity CLI** | `~/.gemini/antigravity-cli` | Multi-model quota countdown halos, subagent tracking, and Chronicle turn history |
+| **Factory Droid** | `~/.factory/sessions` | Automatic session discovery, live analytics, attention states, and SSH remote staging |
 
-**Touch KeyBar**: Includes `esc`, `tab`, `shift-tab`, latching `ctrl`/`opt`, cursor `arrows`, `paste`, keyboard `hide`, and a `tmux` menu (splits, zoom, `^C`/`^D`/`^Z`/`^L`, layout lock). Pinch terminal text to scale (`11–22px`); 1-finger orbit / 2-finger pan on the 3D Area Map.
+---
 
-</details>
+## Features
+
+### Desktop Workspace & Agent Board
+- **True tiled `tmux` panes**: Native `xterm.js` terminals streaming directly over `tmux -C` control mode (supports tmux 3.2+ through tmux 3.8 v2 JSON layouts).
+- **Agent Board & notifications**: Tracks `NEW`, `RUNNING`, `WAITING ON YOU`, `FINISHED`, and `FAILED` states across all sessions with native OS notifications and one-click jump to unread panes.
+- **Built for agent prompts**: Paste clipboard images directly with `⌘V` / `Ctrl+Shift+V` (saved as PNG and shell-quoted at the prompt), insert multi-line newlines with `Shift+Return`, drag tabs or sidebar rows to reorder, and rename tabs inline.
+- **Prompt Logs & Mini Stat**: Dock structured prompt cards beside your terminal alongside live model, turn, token, cost, cache, and 3D Area Map readouts.
+- **Status Bar HUD**: View model quota countdown halos (`5h`, `Wk`, or Bedrock USD), live CPU/memory micro-charts, quick shell command recipes (`?`), and a unified `Logs | Stats | GIT | Remote` control pill.
+- **Survives Server Restart & Reboot**: Periodic autosave plus save-on-Quit/Stop captures sessions, tabs, split layouts, working directories, bounded shell scrollback, read-only AI agent resume commands (`claude`, `grok`, `agy`, `droid` via `--resume <id>`), and HMAC-verified `OSC 7577` Program Resume Protocol reports. Cold-start launches automatically restore the workspace (manageable via the Sidebar Snapshots dialog, `sparkmux save|restore|snapshots`, and optional `sparkmux autostart install` for macOS `launchd` / Linux `systemd`).
+
+---
+
+### Mobile Remote
+
+![Sparkmux Dedicated Mobile Remote](docs/mobile-remote.png)
+
+Open the pairing QR code from the **Remote** button (or `sparkmux serve`) to launch a dedicated mobile interface over LAN or Tailscale — installable as a full-screen iPhone/iPad PWA:
+
+- **Agents & Sessions inbox**: Filter waiting agents, send 1-tap quick replies, or create and switch tmux sessions and tabs.
+- **Agent Chat Feed**: Reads like a clean chat thread with tap-to-expand messages and collapsible tool/thinking step drawers.
+- **Image attachments**: Attach screenshots or photos from the photo picker, clipboard paste, or drag-and-drop (with automatic HEIC/size normalization) in both **Chat** and **Term** tabs.
+- **Live Terminal, Git & Stats**: Soft-wrapped ANSI terminal with an on-demand key drawer, mobile diff/commit viewer, and compact cost/token/tool cards.
 
 <details>
-<summary><b>💻 Diagnostic CLI Reference (<code>sparkmux</code>)</b></summary>
+<summary><b>Remote Server Flags & Tailscale Setup</b></summary>
 
 ```bash
-sparkmux doctor                        # Verify socket, tmux version, and session health
-sparkmux dump                          # Dump session/window/pane topology as JSON
-sparkmux version                       # Print sparkmux and detected tmux binary versions
-sparkmux --system dump                 # Inspect default tmux server (-L default) read-only
-sparkmux -L custom-sock dump           # Target a named socket (-L) or path (-S)
-sparkmux serve --bind 127.0.0.1        # Launch the mobile/web server from the CLI
+sparkmux serve                                # Headless server on 0.0.0.0:7420
+sparkmux serve --bind 100.64.1.2 --port 7420  # Bind to a specific Tailscale / LAN IP
+sparkmux-desktop --serve                      # Run headless from the desktop binary
+SPARKMUX_SERVE=1 sparkmux-desktop             # Run desktop GUI + remote server together
+```
+
+The first visit exchanges `?token=` for a 30-day `sparkmux_session` cookie (backed by a mode `0600` `web_token` file in your config directory). Override per-run with `--token` or `SPARKMUX_WEB_TOKEN`. Add `?view=mobile` or `?view=desktop` to force a layout.
+
+</details>
+
+---
+
+### Stats HUD & 3D Area Map
+
+![Sparkmux Stats HUD](docs/stats-hud.png)
+
+- **3D Area Map & Neural Cortex**: WebGL2 4-channel topography (**User**, **Think**, **Reply**, **Tool**) in **Rect** or **Globe** mode with idle-gap time folding ([view 3D animation](docs/terrain-3d.gif)).
+- **Token Spectrum & Cache Economy**: Live 2D stacked spectrum (`Cache`, `Input`, `Reasoning`, `Output`), prompt cache savings ticker, context capacity gauge, TTFT, and line churn (`+added / -removed`).
+- **Tool Matrix, Subagents & Popout**: Per-tool call counts, latency, error rates, subagent rollups, filterable live event log, and standalone multi-monitor popout windows (`?window=stats`).
+
+---
+
+### Gits, Chronicle & Diff Studio
+
+![Gits Canvas and Diff Studio](docs/gits-canvas.png)
+
+- **5 visual graph layouts**: Explore working-tree changes across **Grid**, **Pipeline**, **Modules**, **Impact**, and **Radial** layouts.
+- **Fast search & diff studio**: Search changed lines (`DIFF`) or full files (`FULL`) with unified or side-by-side diffs and one-click editor links.
+- **Chronicle & Git History**: Scrub turn-by-turn agent file mutations in **Chronicle**, or browse repository commits and file trees in **History**.
+
+---
+
+## Shortcuts & CLI
+
+| Shortcut | Action |
+| :--- | :--- |
+| <kbd>⌘N</kbd> / <kbd>Ctrl+Shift+N</kbd> | New tmux session |
+| <kbd>⌘T</kbd> / <kbd>Ctrl+Shift+T</kbd> | New tab in active session |
+| <kbd>⌘W</kbd> / <kbd>Ctrl+Shift+W</kbd> | Close current tab |
+| <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> | Search pane scrollback |
+| <kbd>⌘V</kbd> / <kbd>Ctrl+Shift+V</kbd> | Paste text, or save clipboard image as PNG and insert its path |
+| <kbd>Shift+Return</kbd> | Insert a newline in agent CLI prompts without submitting |
+| <kbd>⌘=</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd> | Zoom terminal font (`Ctrl` on Linux) |
+| <kbd>⌘Q</kbd> | Quit GUI and detach cleanly (`-L sparkmux` keeps running) |
+| **Drag tab / Double-click** | Reorder tabs in a session · Double-click to rename or reset 3D camera |
+
+<details>
+<summary><b>Diagnostic CLI Reference (<code>sparkmux</code>)</b></summary>
+
+```bash
+sparkmux doctor                        # Check socket, tmux version, snapshot, and autostart status
+sparkmux dump                          # Print session/window/pane topology as JSON
+sparkmux version                       # Print sparkmux and detected tmux versions
+sparkmux serve --bind 127.0.0.1        # Launch the web / mobile PWA server (auto-restores on boot)
+sparkmux save --label before-reboot    # Capture a workspace snapshot (layout, cwds, agents, scrollback)
+sparkmux restore [--dry-run] [--force] # Restore sessions, tabs, splits, cwds, and AI agents
+sparkmux snapshots [--prune 10]        # List or prune saved workspace snapshots
+sparkmux autostart install [--serve]   # Install macOS launchd / Linux systemd login recovery service
+sparkmux --system dump                 # Inspect your default tmux server (-L default) read-only
+sparkmux -L custom-sock dump           # Target a named socket (-L) or socket path (-S)
 ```
 
 </details>
 
 <details>
-<summary><b>⌨️ Keyboard & Mouse Controls</b></summary>
+<summary><b>Configuration (<code>config.toml</code>)</b></summary>
 
-| Shortcut | Context | Action |
-| :--- | :--- | :--- |
-| <kbd>⌘N</kbd> / <kbd>Ctrl+Shift+N</kbd> | Global | New tmux session |
-| <kbd>⌘T</kbd> / <kbd>Ctrl+Shift+T</kbd> | Global | New tab in active session |
-| <kbd>⌘W</kbd> / <kbd>Ctrl+Shift+W</kbd> | Global | Close current tab (with confirmation) |
-| <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> | Terminal | Search pane scrollback |
-| <kbd>⌘C</kbd> / <kbd>⌘V</kbd> | Terminal | Copy selection (or send `SIGINT` if empty) / Paste |
-| <kbd>⌘=</kbd> <kbd>⌘-</kbd> <kbd>⌘0</kbd> | Global | Adjust font scale (`Ctrl` on Linux) |
-| <kbd>⌘⇧/</kbd> / <kbd>F1</kbd> | Global | Sparkmux Help |
-| <kbd>⌘Q</kbd> | macOS | Quit GUI and detach cleanly (`-L sparkmux` stays running) |
-| <kbd>Esc</kbd> | Overlays | Close Stats HUD, Gits, or active modal |
-| **Double-click** | Sidebar / Tab / Map | Rename session or tab · Reset 3D Area Map camera |
-
-</details>
-
-<details>
-<summary><b>⚙️ Configuration (<code>config.toml</code>)</b></summary>
-
-Located at `~/Library/Application Support/sparkmux/config.toml` (macOS) or `~/.config/sparkmux/config.toml` (Linux). Precedence: `CLI flags > ENV (SPARKMUX_TMUX) > config.toml`.
+Located at `~/Library/Application Support/sparkmux/config.toml` (macOS) or `~/.config/sparkmux/config.toml` (Linux). Precedence: `CLI flags > SPARKMUX_TMUX env > config.toml`.
 
 ```toml
-tmux_bin = ""              # Auto-detects PATH / Homebrew when empty
-socket_name = "sparkmux"   # Private tmux server (-L sparkmux)
-socket_path = ""           # Optional explicit socket path (-S)
-refresh_ms = 1000          # Tree sync interval (ms)
-default_session = "main"   # Created on cold start if server is empty
-last_session = ""          # Auto-persisted when switching sessions
+tmux_bin = ""                # Auto-detects PATH / Homebrew when empty
+socket_name = "sparkmux"     # Private tmux server (-L sparkmux)
+socket_path = ""             # Optional explicit socket path (-S)
+refresh_ms = 1000            # Tree sync interval (ms)
+default_session = "main"     # Created on cold start if server is empty and no snapshot exists
+last_session = ""            # Auto-persisted when switching sessions
+auto_restore = true          # Auto-restore latest snapshot when -L sparkmux is down/empty on launch
+autosave_interval_secs = 30  # Background autosave cadence (0 disables)
+max_snapshots = 10           # Rolling workspace snapshot retention
+scrollback_lines = 1000      # Bounded shell pane scrollback lines saved (0 disables)
+resume_agents = true         # Auto-resume claude, grok, agy, droid via --resume <id>
+resume_allowlist = []        # Optional extra command basenames allowed to relaunch (e.g. ["ssh", "nvim"])
+osc7577_enabled = true       # Inject OSC7577_TOKEN and verify OSC 7577 Program Resume Protocol reports
+osc7577_trust = []           # Explicit trust rules for OSC 7577 commands (basenames or "*")
 ```
 
 </details>
 
 ---
 
+## Architecture
+
+![Sparkmux Architecture](docs/architecture.png)
+
+- **Isolated server (`-L sparkmux`)**: Never lists or modifies your default tmux server.
+- **Control-mode streaming**: Live terminal I/O flows over `%output` and `send-keys -H` (`capture-pane` is used only once to seed scrollback).
+- **Read-only telemetry & SSH jail**: Agent directories (`~/.grok`, `~/.claude`, `~/.gemini`, `~/.factory`) are never modified, and remote `ssh` sessions are strictly isolated from local transcripts.
+
+---
+
 <div align="center">
 
-**[Security Policy](SECURITY.md)** · **[MIT License](LICENSE)** · Copyright &copy; 2026 Darren Koh
+**[Changelog](CHANGELOG.md)** · **[Security Policy](SECURITY.md)** · **[MIT License](LICENSE)** · Copyright &copy; 2026 Darren Koh
 
 </div>

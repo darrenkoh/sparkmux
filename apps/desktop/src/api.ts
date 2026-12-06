@@ -14,8 +14,12 @@ import type {
   LayoutChangePayload,
   LayoutNode,
   LlmUsage,
+  RestoreOptions,
+  RestoreReport,
   Snapshot,
+  SnapshotSummary,
   TmuxStatus,
+  WorkspaceSnapshotsResponse,
 } from "./types";
 
 export function tmuxStatus(): Promise<TmuxStatus> {
@@ -171,6 +175,34 @@ export function parseLayout(layout: string): Promise<LayoutNode> {
 
 export function attachTargetName(): Promise<string | null> {
   return rpcInvoke("attach_target_name");
+}
+
+export function workspaceSnapshots(): Promise<WorkspaceSnapshotsResponse> {
+  return rpcInvoke("workspace_snapshots");
+}
+
+export function saveWorkspaceSnapshot(
+  label?: string,
+  includeScrollback = true,
+): Promise<SnapshotSummary | null> {
+  return rpcInvoke("save_workspace_snapshot", {
+    label: label?.trim() ? label.trim() : null,
+    includeScrollback,
+  });
+}
+
+export function restoreWorkspaceSnapshot(
+  options?: RestoreOptions,
+): Promise<RestoreReport> {
+  return rpcInvoke("restore_workspace_snapshot", { options: options ?? {} });
+}
+
+export function deleteWorkspaceSnapshot(id: string): Promise<void> {
+  return rpcInvoke("delete_workspace_snapshot", { id });
+}
+
+export function consumeRestoreNotice(): Promise<string | null> {
+  return rpcInvoke("consume_restore_notice");
 }
 
 export interface UploadedImage {

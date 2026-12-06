@@ -19,6 +19,7 @@ export default function Sidebar({
   onRenameTab,
   onCloseSession,
   onNewSession,
+  onOpenSnapshots,
   onCollapse,
   agentRows = [],
   onSelectAgent,
@@ -35,6 +36,7 @@ export default function Sidebar({
   onRenameTab?: (windowId: string, name: string) => void;
   onCloseSession: (name: string) => void;
   onNewSession: () => void;
+  onOpenSnapshots?: () => void;
   onCollapse?: () => void;
   /** Agent board rows. Optional; defaults to an empty board until App passes them. */
   agentRows?: AgentBoardRow[];
@@ -123,6 +125,26 @@ export default function Sidebar({
           >
             +
           </button>
+          {onOpenSnapshots && (
+            <button
+              type="button"
+              className="sidebar-add sidebar-snapshots-btn"
+              title="Workspace snapshots & restore"
+              aria-label="Workspace snapshots"
+              onClick={onOpenSnapshots}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M8 2.5a5.5 5.5 0 1 1-4.6 2.5M3.4 2.3v2.9h2.9M8 5.2V8l2 1.2"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </button>
+          )}
         </div>
         <div className="sidebar-head-end">
           <div className="sidebar-count">{n}</div>

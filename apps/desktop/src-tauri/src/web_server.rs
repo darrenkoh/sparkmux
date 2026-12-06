@@ -435,6 +435,11 @@ pub fn write_pairing_banner(urls: &[String]) {
 
 pub async fn serve(opts: ServeOptions) -> Result<(), String> {
     let state = AppState::new_headless();
+    // Auto-restore saved workspace on headless boot (e.g. after reboot via launchd/systemd).
+    if let Err(err) = crate::commands::ensure_ready_core(&state).await {
+        tracing::warn!(%err, "headless ensure_ready failed");
+    }
+    crate::commands::spawn_autosave_loop(state.clone());
     let running = open_web(state, opts, true).await?;
     write_pairing_banner(&running.urls);
     match running.task.await {
@@ -1109,6 +1114,38 @@ async fn dispatch_rpc_inner(
         }
         "parse_layout" => json_ok(crate::commands::parse_layout(str_arg(&args, "layout"))?),
         "attach_target_name" => json_ok(crate::commands::attach_target_name_core(state).await?),
+        "workspace_snapshots" => {
+            json_ok(crate::commands::list_workspace_snapshots_core(state).await?)
+        }
+        "save_workspace_snapshot" => {
+            let label = args
+                .get("label")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| !s.trim().is_empty());
+            let include_scrollback = args
+                .get("includeScrollback")
+                .or_else(|| args.get("include_scrollback"))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            json_ok(
+                crate::commands::save_workspace_snapshot_core(state, label, include_scrollback)
+                    .await?,
+            )
+        }
+        "restore_workspace_snapshot" => {
+            let options: crate::workspace_snapshot::RestoreOptions = args
+                .get("options")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            json_ok(crate::commands::restore_workspace_snapshot_core(state, options).await?)
+        }
+        "delete_workspace_snapshot" => {
+            crate::commands::delete_workspace_snapshot_core(str_arg(&args, "id")).await?;
+            Ok(Value::Null)
+        }
+        "consume_restore_notice" => json_ok(crate::commands::consume_restore_notice_core(state)),
         "app_telemetry" => json_ok(crate::telemetry::app_telemetry()),
         "llm_usage" => json_ok(
             crate::llm_usage::llm_usage(

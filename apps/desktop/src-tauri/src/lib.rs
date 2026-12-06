@@ -21,6 +21,7 @@ mod telemetry;
 mod web_protocol;
 mod web_server;
 mod window_label;
+pub mod workspace_snapshot;
 
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
@@ -33,6 +34,78 @@ pub(crate) fn app_window_title() -> String {
 use crate::state::AppState;
 
 pub use web_server::ServeOptions;
+
+/// CLI helper: capture and persist a workspace snapshot for `cfg`.
+pub fn cli_save_snapshot(
+    client: &sparkmux_core::TmuxClient,
+    cfg: &sparkmux_core::Config,
+    label: Option<String>,
+    include_scrollback: bool,
+) -> Result<Option<workspace_snapshot::SnapshotSummary>, String> {
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let roots = artifacts::default_roots();
+    let opts = workspace_snapshot::CaptureOptions {
+        label,
+        include_scrollback,
+        active_session: cfg.last_session.clone(),
+    };
+    let osc = std::collections::HashMap::new();
+    let Some((ws, scrollbacks)) =
+        workspace_snapshot::capture_workspace(client, cfg, &opts, &osc, &roots)?
+    else {
+        return Ok(None);
+    };
+    let summary = ws.summarize();
+    workspace_snapshot::write_snapshot(&dir, &ws, &scrollbacks, cfg.max_snapshots)?;
+    Ok(Some(summary))
+}
+
+/// CLI helper: restore a saved workspace snapshot for `cfg`.
+pub fn cli_restore_snapshot(
+    client: &sparkmux_core::TmuxClient,
+    cfg: &sparkmux_core::Config,
+    opts: &workspace_snapshot::RestoreOptions,
+) -> Result<Option<workspace_snapshot::RestoreReport>, String> {
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let sock = client
+        .socket_name()
+        .map(ToString::to_string)
+        .or_else(|| cfg.socket_name.clone())
+        .unwrap_or_else(|| sparkmux_core::SOCKET_NAME.to_string());
+    let saved = match opts.snapshot_id.as_deref().filter(|s| !s.trim().is_empty()) {
+        Some(id) => Some(workspace_snapshot::load_snapshot(&dir, id)?),
+        None => workspace_snapshot::load_latest_snapshot(&dir, Some(&sock)),
+    };
+    let Some(saved) = saved else {
+        return Ok(None);
+    };
+    let spawn = sparkmux_core::gui_spawn_env();
+    let report = workspace_snapshot::restore_workspace(client, &dir, &saved, &spawn, cfg, opts)?;
+    if !opts.dry_run && report.sessions_restored > 0 {
+        if let Some(active) = report.active_session.as_deref() {
+            let _ = state::persist_last_session(active);
+        }
+    }
+    Ok(Some(report))
+}
+
+/// CLI helper: list saved workspace snapshots for `cfg`.
+pub fn cli_list_snapshots(
+    cfg: &sparkmux_core::Config,
+) -> Result<Vec<workspace_snapshot::SnapshotSummary>, String> {
+    let dir = workspace_snapshot::snapshots_dir()?;
+    let sock = cfg
+        .socket_name
+        .clone()
+        .unwrap_or_else(|| sparkmux_core::SOCKET_NAME.to_string());
+    Ok(workspace_snapshot::list_snapshots(&dir, Some(&sock)))
+}
+
+/// CLI helper: prune saved workspace snapshots, keeping the newest `keep`.
+pub fn cli_prune_snapshots(keep: usize) -> Result<usize, String> {
+    let dir = workspace_snapshot::snapshots_dir()?;
+    workspace_snapshot::prune_snapshots(&dir, keep)
+}
 
 /// Headless `sparkmux serve` / `sparkmux-desktop --serve`. No GUI window.
 pub fn serve_blocking(opts: ServeOptions) -> Result<(), String> {
@@ -151,6 +224,11 @@ pub fn run() {
             commands::sync_active_target,
             commands::get_active_target,
             commands::open_popout_window,
+            commands::workspace_snapshots,
+            commands::save_workspace_snapshot,
+            commands::restore_workspace_snapshot,
+            commands::delete_workspace_snapshot,
+            commands::consume_restore_notice,
             web_server::web_serve_toggle,
             web_server::web_serve_status,
         ])
@@ -174,6 +252,7 @@ pub fn run() {
                 });
             }
             llm_usage::init_agy_usage();
+            commands::spawn_autosave_loop(app.state::<AppState>().inner().clone());
             let menu = menu::build(app.handle())?;
             app.set_menu(menu)?;
             if std::env::var("SPARKMUX_SERVE").ok().as_deref() == Some("1") {

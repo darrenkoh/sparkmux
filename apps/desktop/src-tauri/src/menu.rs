@@ -15,10 +15,16 @@ pub fn quit_detach(app: &AppHandle) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        // Best-effort bounded workspace snapshot on clean quit so reboots restore exact state.
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            crate::commands::save_workspace_snapshot_core(&state, Some("quit".into()), true),
+        )
+        .await;
         if let Some(slot) = app.try_state::<crate::web_server::WebServeSlot>() {
             let _ = slot.stop().await;
         }
-        let state = app.state::<AppState>();
         let _ = crate::control::disconnect_core(&state).await;
         app.exit(0);
     });
@@ -45,6 +51,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<
         "Close Tab",
         Some(if mac { "Cmd+W" } else { "Ctrl+Shift+W" }),
     )?;
+    let save_snapshot = item(app, "save-snapshot", "Save Workspace Snapshot", None)?;
+    let snapshots_dialog = item(app, "snapshots", "Snapshots & Restore…", None)?;
     let quit = item(app, "quit", "Quit Sparkmux", mac.then_some("Cmd+Q"))?;
     let copy = item(app, "copy", "Copy", mac.then_some("Cmd+C"))?;
     let paste = item(app, "paste", "Paste", None)?;
@@ -79,12 +87,18 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<
             .item(&new_session)
             .item(&new_window)
             .separator()
+            .item(&save_snapshot)
+            .item(&snapshots_dialog)
+            .separator()
             .item(&close_tab)
             .build()?
     } else {
         SubmenuBuilder::new(app, "File")
             .item(&new_session)
             .item(&new_window)
+            .separator()
+            .item(&save_snapshot)
+            .item(&snapshots_dialog)
             .separator()
             .item(&close_tab)
             .separator()

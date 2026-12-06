@@ -31,6 +31,7 @@ import {
   agentBoard,
   attachTargetName,
   clipboardWrite,
+  consumeRestoreNotice,
   webServeToggle,
   webServeStatus,
   type WebServeStatus,
@@ -53,6 +54,7 @@ import {
   newWindow,
   openPopoutWindow,
   parseLayout,
+  saveWorkspaceSnapshot,
   selectWindow,
   rememberSession,
   renameSession,
@@ -87,6 +89,7 @@ import { allowanceWatchKey, parseAgyUsageScreen } from "./chrome/llmUsage";
 import { ACTIVE_TARGET_STORAGE_KEY } from "./chrome/popoutModel";
 import ErrorPanel from "./chrome/ErrorPanel";
 import RecipesDialog from "./chrome/RecipesDialog";
+import SnapshotsDialog from "./chrome/SnapshotsDialog";
 import Splitter, {
   SIDEBAR_DEFAULT,
   SIDEBAR_MAX,
@@ -135,6 +138,7 @@ type Dialog =
   | { kind: "stop"; socket: string; count: number }
   | { kind: "help" }
   | { kind: "recipes" }
+  | { kind: "snapshots" }
   | {
       kind: "web-serve";
       running: boolean;
@@ -581,6 +585,11 @@ export default function App() {
       }
       const tree = await ensureReady();
       setSnap(tree);
+      void consumeRestoreNotice()
+        .then((notice) => {
+          if (notice) showToast(notice);
+        })
+        .catch(() => {});
       if (tree.sessions.length === 0) {
         setEmpty(true);
         setError(null);
@@ -891,6 +900,18 @@ export default function App() {
         case "help":
           setDialog({ kind: "help" });
           break;
+        case "save-snapshot": {
+          const saved = await saveWorkspaceSnapshot("manual", true);
+          if (saved) {
+            showToast(`Saved snapshot (${saved.session_count}s / ${saved.window_count}w)`);
+          } else {
+            showToast("No live sessions to snapshot.");
+          }
+          break;
+        }
+        case "snapshots":
+          setDialog({ kind: "snapshots" });
+          break;
         case "check-update": {
           showToast("Checking for updates…");
           const res = await updateNotice.checkManual();
@@ -970,6 +991,11 @@ export default function App() {
     try {
       const tree = await ensureReady();
       setSnap(tree);
+      void consumeRestoreNotice()
+        .then((notice) => {
+          if (notice) showToast(notice);
+        })
+        .catch(() => {});
       setError(null);
       const st = await tmuxStatus();
       setStatus(st);
@@ -1588,6 +1614,7 @@ export default function App() {
           setInput("");
           setDialog({ kind: "new-session" });
         }}
+        onOpenSnapshots={() => setDialog({ kind: "snapshots" })}
         onSelectSession={(name) => {
           chromeFocus.current = "sidebar";
           const sess = snap.sessions.find((s) => s.name === name);
@@ -1729,6 +1756,7 @@ export default function App() {
                 setInput("");
                 setDialog({ kind: "new-session" });
               }}
+              onRestoreSnapshot={() => setDialog({ kind: "snapshots" })}
             />
           ) : showTiles ? (
             <div className="term-stage">
@@ -1937,6 +1965,7 @@ export default function App() {
                 setInput("");
                 setDialog({ kind: "new-session" });
               }}
+              onRestoreSnapshot={() => setDialog({ kind: "snapshots" })}
             />
           ) : showTiles ? (
             <>
@@ -2511,6 +2540,31 @@ export default function App() {
           alternate={outputPane?.alternate ?? true}
           onInsert={(text) => void insertRecipe(text)}
           onCopy={(text) => void copyRecipe(text)}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "snapshots" && (
+        <SnapshotsDialog
+          hasLiveSessions={snap.sessions.length > 0}
+          onRestored={(report) => {
+            showToast(report.summary);
+            setError(null);
+            setEmpty(false);
+            void (async () => {
+              const tree = await fetchSnapshot();
+              snapRef.current = tree;
+              setSnap(tree);
+              const target = namedSession(
+                report.active_session ??
+                  (await attachTargetName()) ??
+                  tree.sessions.find((s) => namedSession(s.name))?.name,
+              );
+              if (target) {
+                await connectTo(target);
+              }
+            })().catch((err) => showToast(String(err)));
+          }}
+          onToast={showToast}
           onClose={() => setDialog(null)}
         />
       )}

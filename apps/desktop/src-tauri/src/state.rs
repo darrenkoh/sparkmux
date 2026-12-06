@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use sparkmux_core::{
-    gui_spawn_env, load_config, Config, ConfigOverrides, ControlClient, LayoutNode, ScreenClient,
-    SessionSpawn, TmuxClient,
+    gui_spawn_env, load_config, Config, ConfigOverrides, ControlClient, LayoutNode, Osc7577Report,
+    ScreenClient, SessionSpawn, TmuxClient, OSC7577_ENV_TOKEN,
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tokio::sync::{broadcast, mpsc, Mutex};
@@ -91,6 +91,10 @@ pub struct AppState {
     pub is_headless: bool,
     pub web_urls: Arc<std::sync::Mutex<Vec<String>>>,
     pub app_handle: Arc<std::sync::Mutex<Option<tauri::AppHandle>>>,
+    pub osc7577_token: Option<String>,
+    pub osc7577_reports: Arc<std::sync::Mutex<HashMap<String, Osc7577Report>>>,
+    pub restore_notice: Arc<std::sync::Mutex<Option<String>>>,
+    pub last_autosave_fingerprint: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 pub struct Inner {
@@ -128,6 +132,18 @@ impl AppState {
         if let Some(w) = warning {
             tracing::warn!("{w}");
         }
+        let osc7577_token = if config.osc7577_enabled {
+            crate::workspace_snapshot::default_osc7577_token()
+        } else {
+            None
+        };
+        let mut spawn = gui_spawn_env();
+        if let Some(token) = osc7577_token.as_ref() {
+            spawn.env.retain(|(k, _)| k != OSC7577_ENV_TOKEN);
+            spawn
+                .env
+                .push((OSC7577_ENV_TOKEN.to_string(), token.clone()));
+        }
         let (events_tx, _) = broadcast::channel(256);
         Self {
             inner: Arc::new(Mutex::new(Inner {
@@ -135,7 +151,7 @@ impl AppState {
                 control: None,
                 screen: None,
                 config,
-                spawn: gui_spawn_env(),
+                spawn,
                 attached_session: None,
                 attention: AttentionBook::default(),
                 channels: Arc::new(Mutex::new(HashMap::new())),
@@ -147,6 +163,10 @@ impl AppState {
             is_headless,
             web_urls: Arc::new(std::sync::Mutex::new(Vec::new())),
             app_handle: Arc::new(std::sync::Mutex::new(None)),
+            osc7577_token,
+            osc7577_reports: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            restore_notice: Arc::new(std::sync::Mutex::new(None)),
+            last_autosave_fingerprint: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 

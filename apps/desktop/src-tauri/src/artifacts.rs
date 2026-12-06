@@ -97,7 +97,7 @@ impl ArtifactFeed {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct TranscriptRoots {
     pub grok_sessions: PathBuf,
     pub claude_projects: PathBuf,
@@ -293,6 +293,92 @@ fn load_for_family(
             error: Some("Could not read the transcript.".into()),
         },
     }
+}
+
+/// Read-only agent session discovery for workspace snapshot persistence.
+///
+/// Never mutates CLI directories and strictly enforces the SSH jail: an `ssh`
+/// foreground pane never binds local `~/.claude`, `~/.grok`, `~/.gemini`, or
+/// `~/.factory` trees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedAgentSession {
+    pub cli: String,
+    pub session_id: String,
+    pub argv: Vec<String>,
+}
+
+pub(crate) fn resolve_pane_agent_session(
+    command: &str,
+    cwd: &str,
+    title: &str,
+    pid: u32,
+    roots: &TranscriptRoots,
+) -> Option<ResolvedAgentSession> {
+    if crate::ssh_bind::ssh_foreground(command) {
+        return None;
+    }
+    let family = pane_family(pid);
+    let kind = detect_cli(command, title, &family)?;
+    let session_id = match kind {
+        CliKind::Claude => claude_family_session(&family, cwd, roots)
+            .map(|s| s.session_id)
+            .or_else(|| {
+                select_claude(cwd, title, &family, roots).and_then(|path| {
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .filter(|id| safe_component(id))
+                        .map(ToString::to_string)
+                })
+            }),
+        CliKind::Grok => grok_active_transcript(kind, cwd, title, &family, roots)
+            .or_else(|| select_transcript(kind, cwd, title, &family, roots))
+            .and_then(|path| {
+                path.parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|s| s.to_str())
+                    .filter(|id| safe_component(id))
+                    .map(ToString::to_string)
+            }),
+        CliKind::Antigravity => {
+            let active = agy_active_session_ids(&family, &roots.agy_root);
+            if active.len() == 1 {
+                active.into_iter().next()
+            } else {
+                select_agy(cwd, &family, roots).and_then(|path| {
+                    // <agy_root>/brain/<id>/.system_generated/logs/transcript.jsonl
+                    path.ancestors()
+                        .nth(3)
+                        .and_then(|p| p.file_name())
+                        .and_then(|s| s.to_str())
+                        .filter(|id| safe_component(id))
+                        .map(ToString::to_string)
+                })
+            }
+        }
+        CliKind::Factory => select_factory(cwd, title, &family, roots).and_then(|path| {
+            read_factory_start(&path, 64 * 1024)
+                .map(|start| start.id)
+                .filter(|id| safe_component(id))
+                .or_else(|| {
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .filter(|id| safe_component(id))
+                        .map(ToString::to_string)
+                })
+        }),
+    }?;
+
+    let (cli, bin) = match kind {
+        CliKind::Claude => ("claude", "claude"),
+        CliKind::Grok => ("grok", "grok"),
+        CliKind::Antigravity => ("agy", "agy"),
+        CliKind::Factory => ("droid", "droid"),
+    };
+    Some(ResolvedAgentSession {
+        cli: cli.to_string(),
+        argv: vec![bin.to_string(), "--resume".to_string(), session_id.clone()],
+        session_id,
+    })
 }
 
 pub(crate) fn cli_kind(value: &str) -> Option<CliKind> {

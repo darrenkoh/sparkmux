@@ -376,14 +376,14 @@ HTML_TEMPLATE = """<!DOCTYPE html>
   }
   .store-items {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
-    gap: 8px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
   }
   .store-pill {
     background: rgba(244, 114, 182, 0.08);
     border: 1px solid rgba(244, 114, 182, 0.2);
     border-radius: 6px;
-    padding: 6px 8px;
+    padding: 6px 4px;
     text-align: center;
   }
   .store-dir {
@@ -495,10 +495,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
         <div class="node-card">
           <div class="node-title-row">
-            <span class="node-name"><span class="node-name-icon">📋</span> Output Logs Follower</span>
+            <span class="node-name"><span class="node-name-icon">📋</span> Prompt Logs Follower</span>
             <span class="node-badge nb-cyan">Turn Studio</span>
           </div>
-          <div class="node-desc">Prompt preview cards, collapsible reasoning/tool trees, editor path jumps.</div>
+          <div class="node-desc">Prompt cards, collapsible reasoning/tool steps, and one-click editor links.</div>
         </div>
 
         <div class="node-card">
@@ -520,10 +520,10 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <!-- Mobile Client -->
         <div class="node-card" style="border-color: rgba(56, 189, 248, 0.25); background: rgba(14, 165, 233, 0.08);">
           <div class="node-title-row">
-            <span class="node-name"><span class="node-name-icon">📱</span> Mobile Remote Client</span>
+            <span class="node-name"><span class="node-name-icon">📱</span> Dedicated Mobile Remote</span>
             <span class="node-badge nb-cyan">iPhone / iPad PWA</span>
           </div>
-          <div class="node-desc">Axum <code>/ws</code> stream, touch KeyBar, Phone sheet & Duo hinge adaptive split postures.</div>
+          <div class="node-desc">Agent Chat Feed, image uploads, soft-wrapped live terminal, Git &amp; Stats over <code>/ws</code>.</div>
         </div>
       </div>
     </div>
@@ -567,7 +567,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             <span class="node-name"><span class="node-name-icon">🔍</span> Read-Only AI Follower</span>
             <span class="node-badge nb-purple">ingest.rs</span>
           </div>
-          <div class="node-desc">Incremental transcript tail for Grok, Claude, and Antigravity. SSH jail isolated cache.</div>
+          <div class="node-desc">Incremental transcript tail for Grok, Claude, Antigravity &amp; Factory Droid. SSH-jailed cache.</div>
         </div>
 
         <!-- Attention & Git Engine -->
@@ -595,7 +595,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(30, 41, 59, 0.5); padding: 6px 10px; border-radius: 6px;">
               <span style="font-size: 11px; color: #f8fafc; font-weight: 600;">Layout Parser</span>
-              <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">window_layout ➔ tile tree</span>
+              <span style="font-size: 10px; color: #cbd5e1; font-family: monospace;">window_layout &amp; tmux 3.8 JSON</span>
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(30, 41, 59, 0.5); padding: 6px 10px; border-radius: 6px;">
               <span style="font-size: 11px; color: #f8fafc; font-weight: 600;">ScreenClient & Seed</span>
@@ -655,7 +655,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             <span class="node-name"><span class="node-name-icon">🤖</span> Autonomous Coding Agents</span>
             <span class="node-badge nb-cyan">Active CLIs</span>
           </div>
-          <div class="node-desc">Running in foreground panes: Grok Build, Claude Code, and Google Antigravity CLI.</div>
+          <div class="node-desc">Running in foreground panes: Grok Build, Claude Code, Antigravity CLI, and Factory Droid.</div>
         </div>
 
         <!-- Strict Read-Only Stores Box -->
@@ -678,7 +678,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
             </div>
             <div class="store-pill">
               <div class="store-dir">~/.gemini</div>
-              <div class="store-cli">Antigravity CLI</div>
+              <div class="store-cli">Antigravity</div>
+            </div>
+            <div class="store-pill">
+              <div class="store-dir">~/.factory</div>
+              <div class="store-cli">Factory Droid</div>
             </div>
           </div>
         </div>
@@ -723,8 +727,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     <div class="invariant-card">
       <div class="inv-icon">📱</div>
       <div class="inv-body">
-        <div class="inv-title">UNIFIED MOBILE RUNTIME</div>
-        <div class="inv-desc">Single React 19 codebase served to iPhone & iPad with tactile KeyBar and posture splits.</div>
+        <div class="inv-title">DEDICATED MOBILE REMOTE</div>
+        <div class="inv-desc">Purpose-built Agent Chat Feed, image attachments, live terminal, Git &amp; Stats PWA over <code>/ws</code>.</div>
       </div>
     </div>
   </div>

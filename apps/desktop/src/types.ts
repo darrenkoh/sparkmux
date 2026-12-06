@@ -142,3 +142,53 @@ export interface LayoutChangePayload {
   window_id: string;
   layout: LayoutNode;
 }
+
+export interface SnapshotSessionSummary {
+  name: string;
+  window_count: number;
+  pane_count: number;
+  agents: string[];
+}
+
+export interface SnapshotSummary {
+  id: string;
+  label: string | null;
+  created_epoch_ms: number;
+  socket_name: string;
+  active_session: string | null;
+  session_count: number;
+  window_count: number;
+  pane_count: number;
+  agent_count: number;
+  scrollback_count: number;
+  sessions: SnapshotSessionSummary[];
+}
+
+export interface WorkspaceSnapshotsResponse {
+  snapshots: SnapshotSummary[];
+  auto_restore: boolean;
+  autosave_interval_secs: number;
+  snapshots_dir: string;
+}
+
+export interface RestoreOptions {
+  snapshot_id?: string | null;
+  resume_programs?: boolean;
+  restore_scrollback?: boolean;
+  force?: boolean;
+  dry_run?: boolean;
+}
+
+export interface RestoreReport {
+  snapshot_id: string;
+  sessions_restored: number;
+  sessions_skipped: number;
+  windows_restored: number;
+  panes_restored: number;
+  agents_resumed: number;
+  commands_resumed: number;
+  scrollbacks_replayed: number;
+  active_session: string | null;
+  warnings: string[];
+  summary: string;
+}

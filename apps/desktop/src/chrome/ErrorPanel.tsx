@@ -41,12 +41,14 @@ export default function ErrorPanel({
   onRetry,
   onStart,
   onNewSession,
+  onRestoreSnapshot,
 }: {
   error: GuiError;
   status: TmuxStatus | null;
   onRetry: () => void;
   onStart: () => void;
   onNewSession: () => void;
+  onRestoreSnapshot?: () => void;
 }) {
   if (error === "missing-tmux") {
     return (
@@ -89,9 +91,16 @@ export default function ErrorPanel({
         <h1>tmux server stopped</h1>
         <p>
           The dedicated <code>-L {status?.socket_name ?? "sparkmux"}</code> server was
-          killed. Start recreates the default session.
+          killed. Start recreates the default session, or restore your last saved workspace snapshot.
         </p>
-        <button onClick={onStart}>Start</button>
+        <div className="panel-actions">
+          <button onClick={onStart}>Start Fresh</button>
+          {onRestoreSnapshot && (
+            <button className="primary" onClick={onRestoreSnapshot}>
+              Restore Snapshot…
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -113,9 +122,14 @@ export default function ErrorPanel({
         <code>-L {status?.socket_name ?? "sparkmux"}</code> — your default tmux
         server is unchanged. New Session creates that name only.
       </p>
-      <button className="primary" onClick={onNewSession}>
-        New Session…
-      </button>
+      <div className="panel-actions">
+        <button className="primary" onClick={onNewSession}>
+          New Session…
+        </button>
+        {onRestoreSnapshot && (
+          <button onClick={onRestoreSnapshot}>Restore Snapshot…</button>
+        )}
+      </div>
     </div>
   );
 }

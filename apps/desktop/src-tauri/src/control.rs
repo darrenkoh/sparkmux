@@ -1,8 +1,9 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use sparkmux_core::{ControlEvent, LayoutNode};
+use sparkmux_core::{ControlEvent, LayoutNode, Osc7577Report, Osc7577Scanner};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -82,7 +83,14 @@ pub async fn connect_core(
 
     let channels = inner.channels.clone();
     let pump_app = app.cloned().or_else(|| state.app_handle());
-    let pump = spawn_pump(pump_app, state.events_tx.clone(), &ctl, channels);
+    let pump = spawn_pump(
+        pump_app,
+        state.events_tx.clone(),
+        &ctl,
+        channels,
+        state.osc7577_token.clone(),
+        state.osc7577_reports.clone(),
+    );
     inner.control = Some(Arc::new(ctl));
     inner.pump = Some(pump);
     inner.attached_session = Some(session.clone());
@@ -332,12 +340,30 @@ fn spawn_pump(
     events_tx: tokio::sync::broadcast::Sender<ServerPushEvent>,
     ctl: &sparkmux_core::ControlClient,
     channels: Arc<Mutex<std::collections::HashMap<String, Vec<PaneSubscriber>>>>,
+    osc7577_token: Option<String>,
+    osc7577_reports: Arc<std::sync::Mutex<HashMap<String, Osc7577Report>>>,
 ) -> tokio::task::JoinHandle<()> {
     let mut rx = ctl.subscribe();
     tokio::spawn(async move {
+        let mut scanners: HashMap<String, Osc7577Scanner> = HashMap::new();
         loop {
             match rx.recv().await {
                 Some(ControlEvent::Output { pane_id, bytes }) => {
+                    if let Some(token) = osc7577_token.as_deref() {
+                        let scanner = scanners.entry(pane_id.clone()).or_default();
+                        let reports = scanner.push_verified(&bytes, token);
+                        if !reports.is_empty() {
+                            if let Ok(mut guard) = osc7577_reports.lock() {
+                                for report in reports {
+                                    if report.clear {
+                                        guard.remove(&pane_id);
+                                    } else {
+                                        guard.insert(pane_id.clone(), report);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     let mut map = channels.lock().await;
                     if let Some(subs) = map.get_mut(&pane_id) {
                         deliver_output(subs, &pane_id, &bytes);

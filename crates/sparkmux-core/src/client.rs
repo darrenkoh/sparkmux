@@ -150,9 +150,196 @@ impl TmuxClient {
         }
     }
 
+    pub fn socket_name(&self) -> Option<&str> {
+        self.socket_name.as_deref()
+    }
+
+    pub fn socket_path(&self) -> Option<&Path> {
+        self.socket_path.as_deref()
+    }
+
     pub fn new_session_ex(&self, name: &str, spawn: &SessionSpawn) -> Result<()> {
         self.create_session(name, spawn)?;
         self.pin_server_alive()
+    }
+
+    /// Create a detached session at `cwd` with an optional initial window name and command.
+    /// Returns `(window_id, pane_id)` of the created first pane.
+    pub fn new_session_in(
+        &self,
+        name: &str,
+        cwd: &Path,
+        spawn: &SessionSpawn,
+        window_name: Option<&str>,
+        command: Option<&str>,
+    ) -> Result<(String, String)> {
+        let name = crate::target::session_name(name)?;
+        let mut args: Vec<String> = vec![
+            "new-session".into(),
+            "-d".into(),
+            "-s".into(),
+            name.into(),
+            "-c".into(),
+            cwd.display().to_string(),
+        ];
+        if let Some(wname) = window_name.filter(|s| !s.trim().is_empty()) {
+            let wname = crate::target::display_name(wname)?;
+            args.push("-n".into());
+            args.push(wname.into());
+        }
+        for (k, v) in &spawn.env {
+            args.push("-e".into());
+            args.push(format!("{k}={v}"));
+        }
+        args.push("-P".into());
+        args.push("-F".into());
+        args.push("#{window_id}@@#{pane_id}".into());
+        if let Some(cmd) = command.filter(|s| !s.is_empty()) {
+            args.push(cmd.into());
+        }
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let out = self.run(&refs)?;
+        self.pin_server_alive()?;
+        parse_win_pane_pair(&out)
+    }
+
+    /// Create a detached window in `session` at `cwd` with an optional command.
+    /// Returns `(window_id, pane_id)`.
+    pub fn new_window_in(
+        &self,
+        session: &str,
+        name: &str,
+        cwd: &Path,
+        command: Option<&str>,
+    ) -> Result<(String, String)> {
+        let session = crate::target::session_target(session)?;
+        let name = crate::target::display_name(name)?;
+        let mut args: Vec<String> = vec![
+            "new-window".into(),
+            "-d".into(),
+            "-t".into(),
+            session.into(),
+            "-n".into(),
+            name.into(),
+            "-c".into(),
+            cwd.display().to_string(),
+            "-P".into(),
+            "-F".into(),
+            "#{window_id}@@#{pane_id}".into(),
+        ];
+        if let Some(cmd) = command.filter(|s| !s.is_empty()) {
+            args.push(cmd.into());
+        }
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let out = self.run(&refs)?;
+        parse_win_pane_pair(&out)
+    }
+
+    /// Split `target_pane` detached at `cwd` with an optional command. Returns the new `pane_id`.
+    pub fn split_window_in(
+        &self,
+        target_pane: &str,
+        vertical: bool,
+        cwd: &Path,
+        command: Option<&str>,
+    ) -> Result<String> {
+        let target_pane = crate::target::pane_id(target_pane)?;
+        let flag = if vertical { "-v" } else { "-h" };
+        let mut args: Vec<String> = vec![
+            "split-window".into(),
+            "-d".into(),
+            flag.into(),
+            "-t".into(),
+            target_pane.into(),
+            "-c".into(),
+            cwd.display().to_string(),
+            "-P".into(),
+            "-F".into(),
+            "#{pane_id}".into(),
+        ];
+        if let Some(cmd) = command.filter(|s| !s.is_empty()) {
+            args.push(cmd.into());
+        }
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let out = self.run(&refs)?;
+        let id = out.trim();
+        crate::target::pane_id(id)?;
+        Ok(id.to_string())
+    }
+
+    pub fn select_layout(&self, window_id: &str, layout: &str) -> Result<()> {
+        let window_id = crate::target::window_id(window_id)?;
+        if layout.trim().is_empty() {
+            return Ok(());
+        }
+        self.run(&["select-layout", "-t", window_id, layout])
+            .map(|_| ())
+    }
+
+    pub fn resize_pane(
+        &self,
+        pane_id: &str,
+        width: Option<u16>,
+        height: Option<u16>,
+    ) -> Result<()> {
+        let pane_id = crate::target::pane_id(pane_id)?;
+        if width.is_none() && height.is_none() {
+            return Ok(());
+        }
+        let mut args: Vec<String> = vec!["resize-pane".into(), "-t".into(), pane_id.into()];
+        if let Some(w) = width.filter(|&v| v > 0) {
+            args.push("-x".into());
+            args.push(w.to_string());
+        }
+        if let Some(h) = height.filter(|&v| v > 0) {
+            args.push("-y".into());
+            args.push(h.to_string());
+        }
+        if args.len() <= 3 {
+            return Ok(());
+        }
+        let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        self.run(&refs).map(|_| ())
+    }
+
+    pub fn set_window_option(&self, window_id: &str, option: &str, value: &str) -> Result<()> {
+        let window_id = crate::target::window_id(window_id)?;
+        self.run(&["set-window-option", "-t", window_id, option, value])
+            .map(|_| ())
+    }
+
+    pub fn set_environment(&self, key: &str, value: &str) -> Result<()> {
+        self.run(&["set-environment", "-g", key, value]).map(|_| ())
+    }
+
+    /// Synchronous bounded scrollback capture used only during explicit/quit/checkpoint snapshot saves.
+    pub fn capture_pane_scrollback_sync(
+        &self,
+        pane_id: &str,
+        history_lines: u32,
+    ) -> Result<String> {
+        let pane_id = crate::target::pane_id(pane_id)?;
+        let start = format!("-{history_lines}");
+        self.run(&[
+            "capture-pane",
+            "-p",
+            "-e",
+            "-S",
+            start.as_str(),
+            "-t",
+            pane_id,
+        ])
+    }
+
+    pub fn send_keys_literal(&self, pane_id: &str, text: &str, enter: bool) -> Result<()> {
+        let pane_id = crate::target::pane_id(pane_id)?;
+        if !text.is_empty() {
+            self.run(&["send-keys", "-t", pane_id, "-l", "--", text])?;
+        }
+        if enter {
+            self.run(&["send-keys", "-t", pane_id, "Enter"])?;
+        }
+        Ok(())
     }
 
     pub fn new_window_ex(&self, session: &str, name: &str, spawn: &SessionSpawn) -> Result<()> {
@@ -610,6 +797,16 @@ pub fn attach_target(
         .iter()
         .find(|s| usable(&s.name))
         .map(|s| s.name.clone())
+}
+
+fn parse_win_pane_pair(out: &str) -> Result<(String, String)> {
+    let trimmed = out.trim();
+    let Some((win, pane)) = trimmed.split_once("@@") else {
+        return Err(Error::Parse(format!("window/pane pair: {trimmed:?}")));
+    };
+    let win = crate::target::window_id(win.trim())?.to_string();
+    let pane = crate::target::pane_id(pane.trim())?.to_string();
+    Ok((win, pane))
 }
 
 pub fn new_session_args(name: &str, spawn: &SessionSpawn) -> Vec<String> {
