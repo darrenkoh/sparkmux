@@ -341,6 +341,13 @@ export function openEditorPath(path: string, cwd: string): Promise<void> {
   return rpcInvoke("open_editor_path", { path, cwd });
 }
 
+export function resolveExistingPaths(
+  paths: string[],
+  cwd: string,
+): Promise<(string | null)[]> {
+  return rpcInvoke("resolve_existing_paths", { paths, cwd });
+}
+
 export interface AgentBoardPane {
   session: string;
   window_id: string;

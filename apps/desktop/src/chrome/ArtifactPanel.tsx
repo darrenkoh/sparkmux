@@ -484,7 +484,7 @@ function Block({
       </div>
       {entry.body && (
         <div className={`artifact-body${expanded ? " expanded" : ""}`}>
-          <MarkdownContent content={entry.body} kind={entry.kind} />
+          <MarkdownContent content={entry.body} kind={entry.kind} cwd={cwd} />
         </div>
       )}
     </div>

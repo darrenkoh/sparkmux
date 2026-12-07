@@ -218,6 +218,7 @@ pub fn run() {
             analytics::analytics_config,
             open_url::open_http_url,
             open_path::open_editor_path,
+            open_path::resolve_existing_paths,
             notify_attention::post_attention_notification,
             board_api::agent_board,
             relaunch::relaunch_after_update,

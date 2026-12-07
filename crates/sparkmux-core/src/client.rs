@@ -387,6 +387,12 @@ impl TmuxClient {
         // that grid; leaving it on makes the pane one row shorter, so a
         // bottom-anchored option list wraps onto the wrong lines.
         let _ = self.run(&["set-option", "-g", "status", "off"]);
+        let _ = self.run(&[
+            "set-option",
+            "-as",
+            "terminal-features",
+            ",xterm*:hyperlinks",
+        ]);
         self.run(&["set-option", "-g", "default-terminal", "xterm-256color"])
             .map(|_| ())
     }

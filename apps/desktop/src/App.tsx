@@ -1994,6 +1994,7 @@ export default function App() {
                     dropTarget={dropPane}
                     fontSize={fontSize}
                     paneModes={paneInputModes(snap)}
+                    historySources={paneHistorySources(snap)}
                     onFocus={focusTerminalPane}
                     fixedSize={shouldFixTerminalSize(
                       isTauriRuntime(),

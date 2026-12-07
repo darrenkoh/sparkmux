@@ -8,6 +8,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import {
   clipboardWrite,
+  openEditorPath,
   openHttpUrl,
   pasteIntoPane,
   focusPane,
@@ -16,8 +17,10 @@ import {
   bindPaneOutput,
   paneUnsubscribe,
   paneWrite,
+  resolveExistingPaths,
 } from "../api";
 import { cursorCup } from "./cursorCup";
+import { createFileLinkProvider, isFileUri, isSshCommand } from "./fileLinks";
 import { findNext, findPrevious, matchLineColumn } from "./scrollbackSearch";
 import { isEmulatorReport } from "./emulatorReports";
 import { PROMPT_NEWLINE_BYTES, shiftReturnAction } from "./promptKeys";
@@ -94,7 +97,7 @@ export default function XtermView({
   tmuxRows?: number;
   /** Phone and iPad: a finger scrolls. The composer owns the keyboard. */
   scrollWithoutKeyboard?: boolean;
-  /** Pane identity for the phone's own transcript copy. Omitted on the desktop. */
+  /** Pane identity (cwd, command, title, pid) for file links and phone transcript copy. */
   historySource?: PaneHistorySource;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -167,10 +170,17 @@ export default function XtermView({
       // Phone and iPad type through the composer. The helper must not take keys.
       disableStdin: scrollWithoutKeyboardRef.current,
       // The default handler confirms, then calls window.open. The webview
-      // blocks that, so the click does nothing. http(s) only; other schemes
-      // are dropped here and rejected again in open_http_url.
+      // blocks that, so the click does nothing. Route http(s) to open_http_url
+      // and local file:// links to open_editor_path (disabled on ssh panes).
       linkHandler: {
         activate(_event, uri) {
+          if (isFileUri(uri)) {
+            const src = historySourceRef.current;
+            if (!isSshCommand(src?.command ?? "")) {
+              openTerminalFilePath(uri, src?.cwd ?? "");
+            }
+            return;
+          }
           openTerminalLink(uri);
         },
       },
@@ -213,6 +223,19 @@ export default function XtermView({
       new WebLinksAddon((_event, uri) => {
         openTerminalLink(uri);
       }),
+    );
+    const fileLinkDisp = term.registerLinkProvider(
+      createFileLinkProvider(
+        term,
+        () => ({
+          cwd: historySourceRef.current?.cwd ?? "",
+          command: historySourceRef.current?.command ?? "",
+        }),
+        resolveExistingPaths,
+        (path, cwd) => {
+          openTerminalFilePath(path, cwd);
+        },
+      ),
     );
     if (!isMac) {
       try {
@@ -1026,6 +1049,7 @@ export default function XtermView({
       host.removeEventListener("touchcancel", onTouchEnd);
       host.removeEventListener("focusin", onHelperFocus, true);
       ro.disconnect();
+      fileLinkDisp.dispose();
       cursorDisp.dispose();
       renderDisp.dispose();
       dataDisp.dispose();
@@ -1294,6 +1318,12 @@ function cellSize(term: Terminal): { width: number; height: number } {
 function openTerminalLink(uri: string) {
   void openHttpUrl(uri).catch((err: unknown) => {
     console.warn("could not open link", err);
+  });
+}
+
+function openTerminalFilePath(path: string, cwd: string) {
+  void openEditorPath(path, cwd).catch((err: unknown) => {
+    console.warn("could not open file", err);
   });
 }
 

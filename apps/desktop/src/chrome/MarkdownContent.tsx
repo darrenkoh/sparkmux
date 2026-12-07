@@ -1,9 +1,12 @@
 import { memo, useState } from "react";
+import { openEditorPath, openHttpUrl } from "../api";
+import { isFileUri } from "../terminal/fileLinks";
 import { parseBlocks, splitInlineTokens } from "./markdownParser";
 
 export interface MarkdownContentProps {
   content: string;
   kind?: string;
+  cwd?: string;
 }
 
 /**
@@ -13,6 +16,7 @@ export interface MarkdownContentProps {
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   kind = "assistant",
+  cwd = "",
 }: MarkdownContentProps) {
   if (!content) return null;
 
@@ -33,7 +37,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   }
 
   // For user, assistant, and reasoning, parse Markdown blocks
-  return <RichMarkdown content={content} isReasoning={kind === "reasoning"} />;
+  return <RichMarkdown content={content} isReasoning={kind === "reasoning"} cwd={cwd} />;
 });
 
 function ToolCallContent({ content }: { content: string }) {
@@ -76,7 +80,15 @@ function ToolCallContent({ content }: { content: string }) {
   );
 }
 
-function RichMarkdown({ content, isReasoning }: { content: string; isReasoning: boolean }) {
+function RichMarkdown({
+  content,
+  isReasoning,
+  cwd,
+}: {
+  content: string;
+  isReasoning: boolean;
+  cwd: string;
+}) {
   const blocks = parseBlocks(content);
 
   return (
@@ -87,7 +99,7 @@ function RichMarkdown({ content, isReasoning }: { content: string; isReasoning: 
             <CodeBlock key={idx} code={block.code ?? ""} lang={block.lang ?? "code"} />
           );
         }
-        return <MarkdownTextSection key={idx} text={block.text ?? ""} />;
+        return <MarkdownTextSection key={idx} text={block.text ?? ""} cwd={cwd} />;
       })}
     </div>
   );
@@ -126,7 +138,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
   );
 }
 
-function MarkdownTextSection({ text }: { text: string }) {
+function MarkdownTextSection({ text, cwd }: { text: string; cwd: string }) {
   const lines = text.split("\n");
   const elements: React.ReactNode[] = [];
 
@@ -139,7 +151,7 @@ function MarkdownTextSection({ text }: { text: string }) {
       if (paragraphText.length > 0) {
         elements.push(
           <p key={`p-${elements.length}`} className="artifact-para">
-            <InlineFormat text={paragraphText} />
+            <InlineFormat text={paragraphText} cwd={cwd} />
           </p>,
         );
       }
@@ -155,7 +167,7 @@ function MarkdownTextSection({ text }: { text: string }) {
           <ul key={`ul-${elements.length}`} className="artifact-ul">
             {items.map((item, idx) => (
               <li key={idx}>
-                <InlineFormat text={item} />
+                <InlineFormat text={item} cwd={cwd} />
               </li>
             ))}
           </ul>,
@@ -165,7 +177,7 @@ function MarkdownTextSection({ text }: { text: string }) {
           <ol key={`ol-${elements.length}`} className="artifact-ol">
             {items.map((item, idx) => (
               <li key={idx}>
-                <InlineFormat text={item} />
+                <InlineFormat text={item} cwd={cwd} />
               </li>
             ))}
           </ol>,
@@ -191,7 +203,7 @@ function MarkdownTextSection({ text }: { text: string }) {
       flushList();
       elements.push(
         <h4 key={`h3-${elements.length}`} className="artifact-h3">
-          <InlineFormat text={trimmed.slice(4)} />
+          <InlineFormat text={trimmed.slice(4)} cwd={cwd} />
         </h4>,
       );
       continue;
@@ -201,7 +213,7 @@ function MarkdownTextSection({ text }: { text: string }) {
       flushList();
       elements.push(
         <h3 key={`h2-${elements.length}`} className="artifact-h2">
-          <InlineFormat text={trimmed.slice(3)} />
+          <InlineFormat text={trimmed.slice(3)} cwd={cwd} />
         </h3>,
       );
       continue;
@@ -211,7 +223,7 @@ function MarkdownTextSection({ text }: { text: string }) {
       flushList();
       elements.push(
         <h2 key={`h1-${elements.length}`} className="artifact-h1">
-          <InlineFormat text={trimmed.slice(2)} />
+          <InlineFormat text={trimmed.slice(2)} cwd={cwd} />
         </h2>,
       );
       continue;
@@ -223,7 +235,7 @@ function MarkdownTextSection({ text }: { text: string }) {
       flushList();
       elements.push(
         <blockquote key={`quote-${elements.length}`} className="artifact-quote">
-          <InlineFormat text={trimmed.slice(2)} />
+          <InlineFormat text={trimmed.slice(2)} cwd={cwd} />
         </blockquote>,
       );
       continue;
@@ -264,8 +276,21 @@ function MarkdownTextSection({ text }: { text: string }) {
   return <>{elements}</>;
 }
 
-function InlineFormat({ text }: { text: string }) {
+function InlineFormat({ text, cwd }: { text: string; cwd: string }) {
   const tokens = splitInlineTokens(text);
+
+  const openMarkdownLink = (url: string) => {
+    const trimmed = url.trim();
+    if (isFileUri(trimmed) || trimmed.startsWith("~/") || trimmed.startsWith("/")) {
+      void openEditorPath(trimmed, cwd).catch((err: unknown) => {
+        console.warn("could not open file", err);
+      });
+      return;
+    }
+    void openHttpUrl(trimmed).catch((err: unknown) => {
+      console.warn("could not open link", err);
+    });
+  };
 
   return (
     <>
@@ -291,7 +316,11 @@ function InlineFormat({ text }: { text: string }) {
               className="artifact-link"
               target="_blank"
               rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (token.url) openMarkdownLink(token.url);
+              }}
             >
               {token.val}
             </a>

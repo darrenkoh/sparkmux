@@ -1301,6 +1301,13 @@ async fn dispatch_rpc_inner(
             crate::open_path::open_editor_path(str_arg(&args, "path"), str_arg(&args, "cwd"))?;
             Ok(Value::Null)
         }
+        "resolve_existing_paths" => {
+            let paths: Vec<String> =
+                serde_json::from_value(args.get("paths").cloned().unwrap_or(Value::Array(vec![])))
+                    .map_err(|err| err.to_string())?;
+            let cwd = str_arg(&args, "cwd");
+            json_ok(crate::open_path::resolve_existing_paths(paths, cwd))
+        }
         "web_serve_status" => {
             let urls = state.web_urls.lock().unwrap().clone();
             let running = !urls.is_empty();
