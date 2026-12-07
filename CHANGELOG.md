@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.87
+
+### Features
+
+- **Clickable CLI File Paths**: File paths printed in terminal panes by Antigravity, Claude Code, Grok Build, and shell commands (`~/...`, `/abs/path`, `./rel/path`, `src/file.ts:42`, `#L10-L20`, `(line,col)`, quoted paths with spaces, and `file://` links) now highlight on hover when they exist on disk and open on plain single click in your OS default app (`/usr/bin/open` / `xdg-open`). Automatically disabled on `ssh` panes to preserve remote isolation.
+- **Artifact Panel File & Web Links**: Markdown links (`file://`, `~/...`, `/...`, and `http(s)://`) inside the Artifact panel now open cleanly via the desktop opener instead of being blocked by the webview.
+- **Tmux OSC 8 Hyperlinks**: Best-effort enabled tmux `terminal-features` `hyperlinks` on `-L sparkmux` so tmux 3.4+ forwards OSC 8 hyperlinks.
+
 ## 0.1.86
 
 ### Bug Fixes & Improvements
