@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.89
+
+### Bug Fixes
+
+- **UTF-8 File Path Crash**: Fixed a panic (`core::str::slice_error_fail`) in `open_path::is_file_uri` when clickable-path detection inspected terminal strings containing multi-byte UTF-8 characters spanning byte index 7 (#67, #68).
+
 ## 0.1.88
 
 ### Bug Fixes & Maintenance
