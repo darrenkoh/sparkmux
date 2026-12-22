@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.88
+
+### Bug Fixes & Maintenance
+
+- **Linux Clippy Compatibility**: Gated the non-Linux `split_shell_like` helper behind `#[cfg(not(target_os = "linux"))]` so Linux builds pass `cargo clippy -- -D warnings` cleanly (#60).
+- **Dependency Updates**: Bumped `rusqlite` to `0.44.0` (bundled SQLite `3.55.0`) (#55), `serde` to `1.0.230` (#56), `serde_json` to `1.0.157` (#57), `vite` to `8.4.4` (#58), and `tokio` to `1.54.2` (#59).
+
 ## 0.1.87
 
 ### Features
