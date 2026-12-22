@@ -63,7 +63,9 @@ fn editor_open_request_with_home(
 }
 
 fn is_file_uri(raw: &str) -> bool {
-    raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("file://")
+    raw.as_bytes()
+        .get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"file://"))
 }
 
 fn parse_file_uri(raw: &str, strip_location: bool) -> Result<PathBuf, String> {
@@ -417,6 +419,46 @@ mod tests {
             resolve_existing_with_home("~/Documents/missing.md", &cwd, Some(&dir)),
             None
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_ascii_utf8_paths_near_byte_7_do_not_panic() {
+        let home = Path::new("/Users/tester");
+
+        // Multi-byte UTF-8 characters spanning byte index 7 used to panic in `is_file_uri`
+        // when slicing `&raw[..7]` across a non-char boundary (issue #67).
+        for candidate in [
+            "~/foo/─bar.md",
+            "docs/日本語.md",
+            "src/a/é.ts",
+            "📁/notes/todo.md",
+            "a/b/c/🚀/file.txt:12:4",
+            "file://localhost/tmp/日本語.md",
+            "FILE:///tmp/test.md",
+        ] {
+            let res = editor_open_request_with_home(candidate, "/tmp", Some(home), true);
+            assert!(res.is_ok(), "unexpected error for {candidate:?}: {res:?}");
+        }
+
+        let dir =
+            std::env::temp_dir().join(format!("sparkmux-open-path-utf8-{}", std::process::id()));
+        let sub = dir.join("foo");
+        std::fs::create_dir_all(&sub).expect("create temp dir");
+        let unicode_file = sub.join("─bar.md");
+        std::fs::write(&unicode_file, "ok\n").expect("write unicode file");
+
+        let cwd = dir.to_string_lossy().into_owned();
+        let resolved = resolve_existing_paths(
+            vec!["foo/─bar.md".to_string(), "docs/日本語.md".to_string()],
+            cwd,
+        );
+        assert_eq!(
+            resolved[0],
+            Some(unicode_file.to_string_lossy().into_owned())
+        );
+        assert_eq!(resolved[1], None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
