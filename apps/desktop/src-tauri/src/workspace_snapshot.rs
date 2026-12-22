@@ -639,6 +639,7 @@ fn read_pid_argv(pid: u32) -> Option<Vec<String>> {
     split_shell_like(&line)
 }
 
+#[cfg(not(target_os = "linux"))]
 fn split_shell_like(input: &str) -> Option<Vec<String>> {
     let mut args = Vec::new();
     let mut current = String::new();
