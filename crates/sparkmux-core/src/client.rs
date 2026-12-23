@@ -345,6 +345,9 @@ impl TmuxClient {
     pub fn new_window_ex(&self, session: &str, name: &str, spawn: &SessionSpawn) -> Result<()> {
         let session = crate::target::session_target(session)?;
         let name = crate::target::display_name(name)?;
+        let cwd = self
+            .session_path(session)
+            .unwrap_or_else(|| spawn.cwd.clone());
         let args: Vec<String> = vec![
             "new-window".into(),
             "-t".into(),
@@ -352,10 +355,19 @@ impl TmuxClient {
             "-n".into(),
             name.into(),
             "-c".into(),
-            spawn.cwd.display().to_string(),
+            cwd.display().to_string(),
         ];
         let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         self.run(&refs).map(|_| ())
+    }
+
+    // The session's start directory (`#{session_path}`), if it exists on disk.
+    pub fn session_path(&self, session: &str) -> Option<PathBuf> {
+        let out = self
+            .run(&["display-message", "-p", "-t", session, "#{session_path}"])
+            .ok()?;
+        let p = PathBuf::from(out.trim());
+        (!out.trim().is_empty() && p.is_dir()).then_some(p)
     }
 
     pub fn split_window(&self, target: &str, vertical: bool) -> Result<()> {
