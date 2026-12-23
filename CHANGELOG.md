@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.90
+
+### Maintenance
+
+- **Dependency Updates**: Bumped `@tauri-apps/cli` to `2.13.1` (#62), `tracing` to `0.1.45` (#63), `@types/react` to `19.3.4` (#64), `typescript` to `7.1.2` (#65), and `tracing-subscriber` to `0.3.24` (#66).
+
 ## 0.1.89
 
 ### Bug Fixes
