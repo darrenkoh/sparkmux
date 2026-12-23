@@ -1059,6 +1059,79 @@ mod tests {
     }
 
     #[test]
+    fn new_window_ex_opens_in_session_path() {
+        let _live = live_lock();
+        let Ok(client) =
+            TmuxClient::new(None, Some(format!("smux-sp-{}", std::process::id())), None)
+        else {
+            return;
+        };
+        let session_dir = std::env::temp_dir()
+            .join(format!("smux-sp-dir-{}", std::process::id()))
+            .canonicalize()
+            .unwrap_or_else(|_| {
+                let d = std::env::temp_dir().join(format!("smux-sp-dir-{}", std::process::id()));
+                std::fs::create_dir_all(&d).expect("mkdir");
+                d.canonicalize().expect("canonicalize")
+            });
+        let session_spawn = SessionSpawn {
+            cwd: session_dir.clone(),
+            env: Vec::new(),
+        };
+        if client.new_session_ex("work", &session_spawn).is_err() {
+            let _ = client.kill_server();
+            return;
+        }
+        assert_eq!(client.session_path("work"), Some(session_dir.clone()));
+
+        // The app-wide spawn cwd must not override the session's own path.
+        let app_spawn = SessionSpawn::default();
+        if client.new_window_ex("work", "tab2", &app_spawn).is_err() {
+            let _ = client.kill_server();
+            return;
+        }
+        let out = client
+            .run(&[
+                "list-windows",
+                "-t",
+                "work",
+                "-F",
+                "#{window_name}@@#{pane_current_path}",
+            ])
+            .unwrap_or_default();
+        let _ = client.kill_server();
+        let path = out
+            .lines()
+            .find_map(|l| l.strip_prefix("tab2@@"))
+            .unwrap_or_else(|| panic!("missing tab2: {out:?}"));
+        assert_eq!(
+            std::path::Path::new(path).canonicalize().ok(),
+            Some(session_dir.clone())
+        );
+        let _ = std::fs::remove_dir_all(&session_dir);
+    }
+
+    #[test]
+    fn session_path_missing_dir_returns_none() {
+        let _live = live_lock();
+        let Ok(client) =
+            TmuxClient::new(None, Some(format!("smux-spn-{}", std::process::id())), None)
+        else {
+            return;
+        };
+        if client
+            .new_session_ex("work", &SessionSpawn::default())
+            .is_err()
+        {
+            let _ = client.kill_server();
+            return;
+        }
+        let none = client.session_path("no-such-session");
+        let _ = client.kill_server();
+        assert_eq!(none, None);
+    }
+
+    #[test]
     fn ensure_ready_creates_default_session() {
         let _live = live_lock();
         let Ok(client) =
