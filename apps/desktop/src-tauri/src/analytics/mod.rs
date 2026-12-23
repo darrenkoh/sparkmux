@@ -436,6 +436,63 @@ pub fn analytics_config() -> Result<AnalyticsConfig, String> {
     Ok(get_storage_stats())
 }
 
+/// Read-only lookup of the latest analytics stats for a tab without contending
+/// on `ANALYTICS_TURN` or walking external CLI transcripts. Checks the in-memory
+/// `LIVE` cache first, falling back to already-persisted Sparkmux SQLite/JSONL
+/// tab events so Fleet Burn works even for tabs whose Stats HUD has not been opened.
+pub(crate) fn cached_stats_for_pane(
+    session_name: &str,
+    tab_id: &str,
+    transcript_path: Option<&str>,
+) -> Option<TabAnalyticsStats> {
+    let prefix = format!("{session_name}:{tab_id}:");
+    let exact = transcript_path.map(|p| format!("{prefix}{p}"));
+    {
+        let guard = live_lock();
+        if let Some(live) = guard.as_ref() {
+            if let Some(ref key) = exact {
+                if let Some(cached) = live.stats_cache.get(key) {
+                    return Some(cached.stats.clone());
+                }
+            }
+            if let Some((_, cached)) = live
+                .stats_cache
+                .iter()
+                .find(|(k, _)| k.starts_with(&prefix))
+            {
+                return Some(cached.stats.clone());
+            }
+        }
+    }
+    let meta = load_meta(session_name, tab_id)?;
+    let events = read_tab_events(session_name, tab_id, 0);
+    if events.is_empty() {
+        return None;
+    }
+    let filtered: Vec<event::Event> = if let Some(ref src) = meta.source_id {
+        events.into_iter().filter(|ev| ev.s == *src).collect()
+    } else {
+        events
+    };
+    if filtered.is_empty() {
+        return None;
+    }
+    let mut stats = compute_stats(
+        &filtered,
+        meta.cursor.ctx_used,
+        meta.cursor.ctx_window,
+        meta.cursor.ttft_ms,
+        meta.cursor.lines_added,
+        meta.cursor.lines_removed,
+        &meta.cursor.model,
+    );
+    apply_child_totals(&mut stats, &meta.cursor);
+    if !meta.cursor.cost_ledger.is_empty() {
+        stats.cost_ledger = meta.cursor.cost_ledger.clone();
+    }
+    Some(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

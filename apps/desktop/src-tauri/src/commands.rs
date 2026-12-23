@@ -1018,6 +1018,7 @@ pub fn open_popout_window(
     let (label, width, height) = match kind.as_str() {
         "stats" => ("stats", 1200.0, 800.0),
         "gits" => ("gits", 1200.0, 800.0),
+        "fleet" => ("fleet", 1240.0, 820.0),
         _ => return Err(format!("unsupported popout window kind: {kind}")),
     };
     if let Some(target) = target {

@@ -1,0 +1,2687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SparkMux Fleet — Feature Proposal</title>
+<style>
+  :root {
+    color-scheme: dark;
+    /* Exact SparkMux design tokens from apps/desktop/src/index.css */
+    --bg: #0d0f12;
+    --surface: #12151b;
+    --surface-2: #161a21;
+    --surface-3: #1c222c;
+    --sel: #243044;
+    --border: #2a2f3a;
+    --border-bright: #3a4252;
+    --fg: #e6e8ee;
+    --fg-soft: #b8bfcc;
+    --muted: #8b93a1;
+    --accent: #5b8def;
+    --accent-dim: #3d5f9e;
+    --accent-glow: rgba(91, 141, 239, 0.22);
+    --ok: #3dd68c;
+    --ok-dim: rgba(61, 214, 140, 0.14);
+    --warn: #f5b841;
+    --warn-dim: rgba(245, 184, 65, 0.14);
+    --danger: #f07178;
+    --danger-dim: rgba(240, 113, 120, 0.15);
+    --violet: #a78bfa;
+    --violet-dim: rgba(167, 139, 250, 0.15);
+    --cyan: #38bdf8;
+    --cyan-dim: rgba(56, 189, 248, 0.14);
+    --radius: 10px;
+    --radius-sm: 6px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    scroll-behavior: smooth;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 600px at 14% -8%, rgba(91, 141, 239, 0.14), transparent 62%),
+      radial-gradient(900px 520px at 88% 4%, rgba(167, 139, 250, 0.09), transparent 60%),
+      radial-gradient(800px 500px at 50% 42%, rgba(56, 189, 248, 0.05), transparent 65%),
+      var(--bg);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Subtle technical dot grid */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image: radial-gradient(rgba(139, 147, 161, 0.12) 1px, transparent 1px);
+    background-size: 26px 26px;
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.12) 45%, transparent 85%);
+    z-index: 0;
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 28px;
+  }
+
+  /* Sticky glass topbar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(13, 15, 18, 0.8);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(42, 47, 58, 0.8);
+  }
+
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    height: 58px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    color: var(--fg);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-size: 15px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: linear-gradient(135deg, #5b8def 0%, #38bdf8 55%, #3dd68c 100%);
+    display: grid;
+    place-items: center;
+    color: #0b0e14;
+    font-weight: 900;
+    font-size: 14px;
+    box-shadow: 0 0 20px rgba(91, 141, 239, 0.35);
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    font-family: var(--font-mono);
+    color: var(--muted);
+    font-weight: 500;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nav-links a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 6px;
+    transition: color 0.15s, background 0.15s;
+  }
+
+  .nav-links a:hover {
+    color: var(--fg);
+    background: var(--surface-2);
+  }
+
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--ok);
+    background: var(--ok-dim);
+    border: 1px solid rgba(61, 214, 140, 0.32);
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 10px var(--ok);
+    animation: pulse-dot 2.2s infinite;
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+
+  /* Hero */
+  .hero {
+    padding: 64px 0 40px;
+  }
+
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--cyan);
+    background: rgba(56, 189, 248, 0.09);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 5px 12px;
+    border-radius: 999px;
+    margin-bottom: 20px;
+  }
+
+  h1 {
+    margin: 0 0 18px;
+    font-size: clamp(36px, 5vw, 56px);
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+    font-weight: 800;
+  }
+
+  .grad-text {
+    background: linear-gradient(120deg, #ffffff 10%, #93c5fd 52%, #3dd68c 95%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .hero-lead {
+    max-width: 780px;
+    font-size: 18px;
+    line-height: 1.62;
+    color: var(--fg-soft);
+    margin: 0 0 28px;
+  }
+
+  .hero-lead strong {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 28px;
+  }
+
+  .stat-card {
+    background: linear-gradient(180deg, rgba(22, 26, 33, 0.9), rgba(18, 21, 27, 0.9));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, var(--accent), transparent);
+    opacity: 0.65;
+  }
+
+  .stat-label {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .stat-val {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat-sub {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* Section headers */
+  section {
+    padding: 46px 0;
+  }
+
+  .sec-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 24px;
+    flex-wrap: wrap;
+  }
+
+  .sec-kicker {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 28px;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+
+  .sec-desc {
+    color: var(--muted);
+    max-width: 640px;
+    font-size: 14.5px;
+    margin: 8px 0 0;
+  }
+
+  /* Interactive Prototype Window */
+  .proto-shell {
+    background: #0b0d11;
+    border: 1px solid var(--border-bright);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow:
+      0 28px 80px rgba(0, 0, 0, 0.65),
+      0 0 0 1px rgba(91, 141, 239, 0.12),
+      0 0 60px rgba(91, 141, 239, 0.08);
+  }
+
+  .mac-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 16px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .traffic {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .dot {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+  }
+  .dot.r { background: #ff5f57; }
+  .dot.y { background: #febc2e; }
+  .dot.g { background: #28c840; }
+
+  .win-title {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--fg-soft);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .win-title .pill-tag {
+    font-size: 10px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(91, 141, 239, 0.18);
+    color: #93c5fd;
+    border: 1px solid rgba(91, 141, 239, 0.35);
+  }
+
+  .proto-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: #0d0f12;
+    padding: 4px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  .proto-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+  }
+
+  .proto-tab:hover {
+    color: var(--fg);
+    background: var(--surface-2);
+  }
+
+  .proto-tab.active {
+    background: var(--sel);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px rgba(91, 141, 239, 0.45);
+  }
+
+  .tab-count {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-weight: 700;
+  }
+
+  .tab-count.danger {
+    background: var(--danger-dim);
+    color: var(--danger);
+    border: 1px solid rgba(240, 113, 120, 0.35);
+  }
+
+  .tab-count.ok {
+    background: var(--ok-dim);
+    color: var(--ok);
+    border: 1px solid rgba(61, 214, 140, 0.35);
+  }
+
+  .tab-count.accent {
+    background: rgba(91, 141, 239, 0.18);
+    color: #93c5fd;
+    border: 1px solid rgba(91, 141, 239, 0.35);
+  }
+
+  /* Fleet Telemetry Top Ribbon inside mockup */
+  .fleet-ribbon {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 18px;
+    background: linear-gradient(90deg, rgba(22, 26, 33, 0.96), rgba(18, 21, 27, 0.96));
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+
+  .ribbon-metrics {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+
+  .rm {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+
+  .rm b {
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rm.danger b { color: var(--danger); }
+  .rm.ok b { color: var(--ok); }
+  .rm.warn b { color: var(--warn); }
+  .rm.accent b { color: #93c5fd; }
+
+  .proto-body {
+    min-height: 490px;
+    padding: 18px;
+    background: #0d0f12;
+  }
+
+  .view-panel { display: none; }
+  .view-panel.active { display: block; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Collision Radar Layout */
+  .radar-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+  }
+
+  .panel-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .panel-body {
+    padding: 14px;
+    flex: 1;
+  }
+
+  /* Interactive collision cards */
+  .collision-item {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.15s;
+  }
+
+  .collision-item:last-child { margin-bottom: 0; }
+  .collision-item:hover { background: var(--surface-3); border-color: var(--border-bright); }
+  .collision-item.selected { background: var(--sel); border-color: var(--accent); }
+  .collision-item.sev-race { border-left: 3px solid var(--danger); }
+  .collision-item.sev-hotspot { border-left: 3px solid var(--warn); }
+  .collision-item.sev-resolved { border-left: 3px solid var(--ok); opacity: 0.72; }
+
+  .col-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .sev-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .sev-pill.race { background: var(--danger-dim); color: var(--danger); border: 1px solid rgba(240, 113, 120, 0.35); }
+  .sev-pill.hotspot { background: var(--warn-dim); color: var(--warn); border: 1px solid rgba(245, 184, 65, 0.35); }
+  .sev-pill.resolved { background: var(--ok-dim); color: var(--ok); border: 1px solid rgba(61, 214, 140, 0.35); }
+
+  .col-file {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  .col-agents {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--fg-soft);
+    margin-bottom: 6px;
+  }
+
+  .agent-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    color: var(--fg);
+  }
+
+  .agent-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+
+  .col-meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Diff overlap inspector */
+  .overlap-diff {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    background: #0a0c10;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    overflow: hidden;
+    margin: 10px 0 12px;
+  }
+
+  .diff-hdr {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 10.5px;
+  }
+
+  .diff-lines {
+    padding: 6px 0;
+  }
+
+  .dl {
+    padding: 1px 10px;
+    white-space: pre;
+    overflow-x: auto;
+  }
+
+  .dl.add-a { background: rgba(91, 141, 239, 0.14); color: #bfdbfe; }
+  .dl.add-b { background: rgba(240, 113, 120, 0.16); color: #fecaca; }
+  .dl.add-w { background: rgba(245, 184, 65, 0.14); color: #fde68a; }
+  .dl.ctx { color: var(--muted); }
+  .dl.hunk { color: var(--cyan); background: rgba(56, 189, 248, 0.08); }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .btn {
+    appearance: none;
+    border: 1px solid var(--border-bright);
+    background: var(--surface-2);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 7px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.15s;
+  }
+
+  .btn:hover { background: var(--surface-3); border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #090d14; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.ok { background: var(--ok-dim); border-color: rgba(61, 214, 140, 0.45); color: var(--ok); }
+  .btn.ok:hover { background: rgba(61, 214, 140, 0.24); }
+  .btn.danger { background: var(--danger-dim); border-color: rgba(240, 113, 120, 0.45); color: var(--danger); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Topology SVG container */
+  .topo-svg {
+    width: 100%;
+    height: 182px;
+    display: block;
+    background: radial-gradient(circle at 50% 50%, rgba(91, 141, 239, 0.06), transparent 72%);
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+
+  /* Fleet Deck cards */
+  .deck-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 14px;
+  }
+
+  .agent-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: relative;
+    transition: border-color 0.2s;
+  }
+
+  .agent-card.waiting { border-color: rgba(245, 184, 65, 0.55); box-shadow: 0 0 24px rgba(245, 184, 65, 0.08); }
+  .agent-card.race { border-color: rgba(240, 113, 120, 0.55); }
+  .agent-card.finished { border-color: rgba(61, 214, 140, 0.42); }
+
+  .ac-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ac-id {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .cli-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .cli-claude { background: rgba(249, 115, 22, 0.16); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.35); }
+  .cli-grok { background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+  .cli-agy { background: rgba(167, 139, 250, 0.16); color: #c084fc; border: 1px solid rgba(167, 139, 250, 0.35); }
+  .cli-droid { background: rgba(61, 214, 140, 0.15); color: #3dd68c; border: 1px solid rgba(61, 214, 140, 0.35); }
+
+  .ac-name {
+    font-weight: 650;
+    font-size: 14px;
+    color: var(--fg);
+  }
+
+  .ac-where {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .state-pill {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .st-waiting { background: var(--warn-dim); color: var(--warn); border: 1px solid rgba(245, 184, 65, 0.4); }
+  .st-running { background: rgba(91, 141, 239, 0.16); color: #93c5fd; border: 1px solid rgba(91, 141, 239, 0.38); }
+  .st-finished { background: var(--ok-dim); color: var(--ok); border: 1px solid rgba(61, 214, 140, 0.38); }
+
+  .ac-summary {
+    font-size: 12.5px;
+    color: var(--fg-soft);
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-family: var(--font-mono);
+    line-height: 1.5;
+  }
+
+  .ac-files {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .file-tag {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--fg-soft);
+  }
+
+  .file-tag.hot {
+    border-color: rgba(240, 113, 120, 0.5);
+    color: var(--danger);
+    background: var(--danger-dim);
+  }
+
+  .file-tag.warm {
+    border-color: rgba(245, 184, 65, 0.45);
+    color: var(--warn);
+    background: var(--warn-dim);
+  }
+
+  .inline-reply {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .inline-reply input {
+    flex: 1;
+    background: #0a0c10;
+    border: 1px solid var(--border-bright);
+    border-radius: 6px;
+    padding: 6px 10px;
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .inline-reply input:focus { border-color: var(--accent); }
+
+  .ac-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    padding-top: 4px;
+    border-top: 1px solid rgba(42, 47, 58, 0.65);
+  }
+
+  /* Relay Drawer */
+  .relay-drawer {
+    margin-top: 14px;
+    background: linear-gradient(180deg, rgba(36, 48, 68, 0.45), rgba(18, 21, 27, 0.98));
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: none;
+  }
+
+  .relay-drawer.open { display: block; animation: fadeIn 0.2s ease; }
+
+  .relay-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr;
+    gap: 14px;
+    margin-top: 10px;
+  }
+
+  .relay-select, .dispatch-input, .dispatch-textarea {
+    width: 100%;
+    background: #0a0c10;
+    border: 1px solid var(--border-bright);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+
+  .relay-preview {
+    background: #0a0c10;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    line-height: 1.5;
+    max-height: 145px;
+    overflow: auto;
+  }
+
+  /* Dispatch & Race view */
+  .dispatch-layout {
+    display: grid;
+    grid-template-columns: 0.92fr 1.25fr;
+    gap: 16px;
+  }
+
+  .model-picker {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin: 8px 0 12px;
+  }
+
+  .model-opt {
+    appearance: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #0d0f12;
+    color: var(--fg);
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    text-align: left;
+    user-select: none;
+  }
+
+  .model-opt.checked {
+    border-color: var(--accent);
+    background: rgba(91, 141, 239, 0.12);
+  }
+
+  .race-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .contender {
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+
+  .contender.winner {
+    border-color: var(--ok);
+    box-shadow: 0 0 22px rgba(61, 214, 140, 0.12);
+  }
+
+  .metric-mini {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+    margin: 8px 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+
+  .mm-cell {
+    background: var(--surface-2);
+    border-radius: 5px;
+    padding: 5px 8px;
+    color: var(--muted);
+  }
+
+  .mm-cell b { color: var(--fg); display: block; font-size: 12.5px; margin-top: 1px; }
+
+  /* Fleet Burn view */
+  .burn-bars {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .burn-row {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+
+  .burn-top {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    margin-bottom: 8px;
+  }
+
+  .bar-track {
+    height: 10px;
+    border-radius: 999px;
+    background: #0a0c10;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .seg-cache { background: #3dd68c; }
+  .seg-in { background: #5b8def; }
+  .seg-think { background: #a78bfa; }
+  .seg-out { background: #f5b841; }
+
+  .legend-row {
+    display: flex;
+    gap: 16px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .leg-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    margin-right: 5px;
+  }
+
+  /* Simulated SparkMux Status Bar at bottom of prototype */
+  .sim-statusbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 14px;
+    background: var(--surface-2);
+    border-top: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+
+  .sim-action-pill {
+    display: inline-flex;
+    align-items: center;
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .sim-pill-btn {
+    padding: 4px 9px;
+    border-radius: 5px;
+    color: var(--muted);
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .sim-pill-btn.fleet-active {
+    background: var(--sel);
+    color: var(--fg);
+    box-shadow: inset 0 0 0 1px rgba(91, 141, 239, 0.55);
+  }
+
+  .fleet-alert-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--danger-dim);
+    color: var(--danger);
+    border: 1px solid rgba(240, 113, 120, 0.45);
+  }
+
+  .toast-bar {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    z-index: 90;
+    background: var(--surface-2);
+    border: 1px solid var(--accent);
+    color: var(--fg);
+    padding: 10px 16px;
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+  }
+
+  .toast-bar.show { opacity: 1; transform: translateY(0); }
+
+  /* Pillars 2x2 */
+  .pillars-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 18px;
+  }
+
+  .pillar-card {
+    background: linear-gradient(180deg, rgba(22, 26, 33, 0.82), rgba(18, 21, 27, 0.92));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .pillar-num {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .pillar-card h3 {
+    margin: 0;
+    font-size: 19px;
+    letter-spacing: -0.02em;
+  }
+
+  .pillar-card p {
+    margin: 0;
+    color: var(--fg-soft);
+    font-size: 14px;
+  }
+
+  .before-after {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  .ba-box {
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .ba-box b {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  .ba-box.before b { color: var(--danger); }
+  .ba-box.after { border-color: rgba(61, 214, 140, 0.3); color: var(--fg-soft); }
+  .ba-box.after b { color: var(--ok); }
+
+  /* Candidate Matrix Table */
+  .table-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+
+  th, td {
+    text-align: left;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  th {
+    background: var(--surface-2);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  tr:last-child td { border-bottom: 0; }
+
+  tr.winner-row {
+    background: rgba(91, 141, 239, 0.08);
+  }
+
+  .score-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .score-dots {
+    display: inline-flex;
+    gap: 3px;
+  }
+
+  .sd {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--border);
+  }
+
+  .sd.on { background: var(--accent); }
+  .sd.ok { background: var(--ok); }
+
+  /* Architecture Diagram */
+  .arch-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px;
+  }
+
+  .arch-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .code-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 18px;
+  }
+
+  .code-panel {
+    background: #0b0d11;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .code-panel-head {
+    padding: 9px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--fg-soft);
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .code-panel pre {
+    margin: 0;
+    padding: 14px;
+    font-family: var(--font-mono);
+    font-size: 11.8px;
+    line-height: 1.55;
+    color: #cbd5e1;
+    overflow-x: auto;
+  }
+
+  .kw { color: #c084fc; }
+  .ty { color: #38bdf8; }
+  .fn { color: #60a5fa; }
+  .cm { color: #64748b; }
+  .st { color: #3dd68c; }
+
+  /* Rules Invariant Checklist */
+  .rules-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 18px;
+  }
+
+  .rule-item {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 14px 16px;
+  }
+
+  .rule-check {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--ok);
+    margin-bottom: 5px;
+    font-weight: 700;
+  }
+
+  .rule-item strong {
+    display: block;
+    font-size: 13.5px;
+    margin-bottom: 4px;
+  }
+
+  .rule-item p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Phased Roadmap */
+  .phases {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .phase-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 22px;
+  }
+
+  .phase-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .phase-tag {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(91, 141, 239, 0.16);
+    color: #93c5fd;
+    border: 1px solid rgba(91, 141, 239, 0.35);
+  }
+
+  .phase-scope {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .phase-card h3 {
+    margin: 0 0 8px;
+    font-size: 17px;
+  }
+
+  .phase-list {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--fg-soft);
+    font-size: 13.5px;
+  }
+
+  .phase-list li { margin-bottom: 6px; }
+  .phase-list code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #93c5fd;
+  }
+
+  /* Decision Banner */
+  .decision-box {
+    background: linear-gradient(135deg, rgba(91, 141, 239, 0.14), rgba(61, 214, 140, 0.08));
+    border: 1px solid rgba(91, 141, 239, 0.42);
+    border-radius: 14px;
+    padding: 28px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    flex-wrap: wrap;
+    margin-bottom: 60px;
+  }
+
+  .decision-box h2 { font-size: 24px; margin-bottom: 6px; }
+  .decision-box p { margin: 0; color: var(--fg-soft); max-width: 650px; font-size: 14.5px; }
+
+  .choice-pills {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .choice-pill {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border-bright);
+    color: var(--fg);
+  }
+
+  .choice-pill.rec {
+    border-color: var(--ok);
+    background: var(--ok-dim);
+    color: var(--ok);
+    font-weight: 700;
+  }
+
+  footer.page-foot {
+    border-top: 1px solid var(--border);
+    padding: 22px 0 40px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  @media (max-width: 960px) {
+    .hero-stats, .pillars-grid, .radar-grid, .deck-grid, .dispatch-layout, .code-grid, .rules-grid, .phases, .relay-grid {
+      grid-template-columns: 1fr;
+    }
+    .nav-links { display: none; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark">⚡</span>
+      <span>SparkMux</span>
+      <span class="brand-sub">RFC · Fleet</span>
+    </a>
+    <nav class="nav-links" aria-label="Proposal sections">
+      <a href="#why">Research</a>
+      <a href="#prototype">Live Prototype</a>
+      <a href="#pillars">4 Pillars</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#roadmap">Build Plan</a>
+    </nav>
+    <span class="status-badge"><span class="status-dot"></span>PRE-BUILD PROPOSAL</span>
+  </div>
+</header>
+
+<main id="top" class="wrap">
+  <!-- HERO -->
+  <section class="hero">
+    <div class="kicker">◈ Flagship Feature Proposal · v0.1.91+</div>
+    <h1><span class="grad-text">SparkMux Fleet</span><br />Multi-Agent Mission Control &amp; Collision Radar</h1>
+    <p class="hero-lead">
+      SparkMux already owns the <strong>best single-pane observability</strong> in the tmux ecosystem — live Prompt Logs, 3D WebGL2 Area Maps, Gits ChangeGraph, Chronicle holograms, and Mobile Remote across <strong>Claude Code, Grok Build, Antigravity CLI, and Factory Droid</strong>.
+      Yet when you run 4–8 agents simultaneously, every panel still looks at <em>one pane at a time</em>.
+      <strong>SparkMux Fleet</strong> connects the dots across your entire socket: detecting live file collisions before agents overwrite each other, dispatching isolated worktree swarms &amp; model races in one click, and relaying finished work between agents without ever switching tabs.
+    </p>
+
+    <div class="hero-stats">
+      <div class="stat-card">
+        <div class="stat-label">Target Surface</div>
+        <div class="stat-val">Fleet HUD + Popout</div>
+        <div class="stat-sub">Status pill · <code>?window=fleet</code> · Mobile PWA</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Core Engine Reuse</div>
+        <div class="stat-val">~80% Existing</div>
+        <div class="stat-sub"><code>artifacts.rs</code> · <code>attention.rs</code> · <code>analytics/</code></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Safety Guarantee</div>
+        <div class="stat-val">100% Read-Only</div>
+        <div class="stat-sub">Zero writes to CLI dirs · SSH panes jailed</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Supported Fleet</div>
+        <div class="stat-val">4 Agent CLIs</div>
+        <div class="stat-sub">Claude · Grok · Antigravity · Factory Droid</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RESEARCH & CANDIDATE COMPARISON -->
+  <section id="why">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">01 · Codebase &amp; Ecosystem Research</div>
+        <h2>Why Fleet Is SparkMux’s Highest-Leverage Next Leap</h2>
+        <p class="sec-desc">
+          After auditing all 35+ Rust modules and React surfaces in SparkMux v0.1.90 alongside 2026 multi-agent terminal workflows, we evaluated four strong feature candidates. Fleet uniquely unlocks data SparkMux <em>already computes</em> per pane — and absorbs parallel model bake-offs naturally.
+        </p>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Candidate Feature</th>
+            <th>Core Problem Solved</th>
+            <th>Unique to SparkMux?</th>
+            <th>Daily Value</th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="winner-row">
+            <td><strong>⚡ SparkMux Fleet</strong><br /><span style="color:var(--muted);font-size:12px;">Collision Radar + Worktree Dispatch + Relay</span></td>
+            <td>Parallel agents clobbering files, merge hotspots across worktrees, tab-switching fatigue, cross-model handoffs</td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i></span> 5/5</span>
+            </td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i><i class="sd ok"></i></span> 5/5</span>
+            </td>
+            <td><span class="sev-pill resolved">★ Selected Flagship</span></td>
+          </tr>
+          <tr>
+            <td><strong>Model Race Arena (Standalone)</strong></td>
+            <td>Running the same prompt on Claude vs Grok vs Antigravity and picking the winning diff</td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i></span> 5/5</span>
+            </td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd"></i><i class="sd"></i></span> 3/5</span>
+            </td>
+            <td><span class="sev-pill hotspot">Folded into Fleet Pillar 2</span></td>
+          </tr>
+          <tr>
+            <td><strong>Verification Test Gate</strong></td>
+            <td>Auto-running <code>cargo test</code> / <code>npm build</code> when an agent marks itself finished</td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd"></i><i class="sd"></i></span> 3/5</span>
+            </td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd"></i></span> 4/5</span>
+            </td>
+            <td><span style="color:var(--muted);font-family:var(--font-mono);font-size:11px;">Great follow-up hook</span></td>
+          </tr>
+          <tr>
+            <td><strong>Universal ⌘K SparkBar</strong></td>
+            <td>Cross-session fuzzy search across scrollback, Prompt Logs, snapshots, and actions</td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd"></i><i class="sd"></i><i class="sd"></i></span> 2/5</span>
+            </td>
+            <td>
+              <span class="score-bar"><span class="score-dots"><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd on"></i><i class="sd"></i></span> 4/5</span>
+            </td>
+            <td><span style="color:var(--muted);font-family:var(--font-mono);font-size:11px;">Standard utility</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- INTERACTIVE PROTOTYPE -->
+  <section id="prototype">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">02 · Interactive Mockup</div>
+        <h2>Try SparkMux Fleet Before We Write a Line of Code</h2>
+        <p class="sec-desc">
+          Explore all four live modes below. Click colliding files to inspect overlapping line ranges, resolve a live file race by forking into a worktree, reply inline to a waiting agent, relay Claude’s diff to Antigravity, or adopt a Parallel Race winner.
+        </p>
+      </div>
+    </div>
+
+    <div class="proto-shell" role="region" aria-label="Interactive SparkMux Fleet Prototype">
+      <div class="mac-titlebar">
+        <div class="traffic" aria-hidden="true">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+        </div>
+        <div class="win-title">
+          <span>SparkMux 0.1.91 · Fleet Command</span>
+          <span class="pill-tag">-L sparkmux</span>
+        </div>
+        <div class="proto-tabs" role="tablist">
+          <button class="proto-tab active" data-view="radar" role="tab" aria-selected="true">
+            ⚠ Collision Radar <span class="tab-count danger" id="radar-badge">2</span>
+          </button>
+          <button class="proto-tab" data-view="deck" role="tab" aria-selected="false">
+            ❖ Fleet Deck <span class="tab-count accent" id="deck-badge">4</span>
+          </button>
+          <button class="proto-tab" data-view="dispatch" role="tab" aria-selected="false">
+            ⚡ Worktree &amp; Race
+          </button>
+          <button class="proto-tab" data-view="burn" role="tab" aria-selected="false">
+            ◈ Fleet Burn
+          </button>
+        </div>
+      </div>
+
+      <!-- Fleet Telemetry Strip -->
+      <div class="fleet-ribbon">
+        <div class="ribbon-metrics">
+          <span class="rm accent">AGENTS <b id="rb-agents">4 active</b></span>
+          <span class="rm warn">WAITING <b id="rb-waiting">1</b></span>
+          <span class="rm danger" id="rb-col-wrap">COLLISIONS <b id="rb-collisions">1 race · 1 hotspot</b></span>
+          <span class="rm ok">FLEET CACHE <b>84.6%</b></span>
+          <span class="rm">SESSION SPEND <b>$4.82</b></span>
+        </div>
+        <div style="color:var(--muted);">
+          Repo: <span style="color:var(--fg);">sparkmux</span> (3 checkouts · 1 SSH pane jailed)
+        </div>
+      </div>
+
+      <div class="proto-body">
+        <!-- VIEW 1: COLLISION RADAR -->
+        <div class="view-panel active" id="view-radar">
+          <div class="radar-grid">
+            <div class="panel-box">
+              <div class="panel-head">
+                <span>Live Repo &amp; Worktree Collision Matrix</span>
+                <span style="color:var(--cyan);">via git-common-dir</span>
+              </div>
+              <div class="panel-body">
+                <!-- Live Topology SVG -->
+                <svg class="topo-svg" viewBox="0 0 564 176" id="topo-svg" aria-label="Worktree collision topology">
+                  <defs>
+                    <filter id="glowRed" x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="2.5" result="blur" />
+                      <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+                    </filter>
+                  </defs>
+                  <!-- Edges -->
+                  <path d="M98,88 C145,88 145,38 194,38" fill="none" stroke="#3a4252" stroke-width="1.6" />
+                  <path d="M98,88 C145,88 145,134 194,134" fill="none" stroke="#3a4252" stroke-width="1.6" />
+                  <!-- Active Race Edge -->
+                  <path id="edge-race" d="M338,45 C374,45 378,56 410,56" fill="none" stroke="#f07178" stroke-width="2" stroke-dasharray="5 3" filter="url(#glowRed)" />
+                  <path id="edge-race-2" d="M338,73 C374,73 378,64 410,64" fill="none" stroke="#f07178" stroke-width="2" stroke-dasharray="5 3" filter="url(#glowRed)" />
+                  <!-- Merge Hotspot Edges -->
+                  <path d="M338,45 C378,45 378,128 410,128" fill="none" stroke="#f5b841" stroke-width="1.8" stroke-dasharray="4 3" />
+                  <path d="M338,142 C378,142 378,136 410,136" fill="none" stroke="#f5b841" stroke-width="1.8" stroke-dasharray="4 3" />
+
+                  <!-- Root Repo Node -->
+                  <rect x="14" y="64" width="84" height="48" rx="8" fill="#161a21" stroke="#5b8def" stroke-width="1.5" />
+                  <text x="56" y="84" text-anchor="middle" fill="#e6e8ee" font-family="monospace" font-size="11" font-weight="700">sparkmux</text>
+                  <text x="56" y="100" text-anchor="middle" fill="#8b93a1" font-family="monospace" font-size="9">.git common</text>
+
+                  <!-- Checkout 1: main (shared by 2 agents!) -->
+                  <rect x="194" y="14" width="144" height="84" rx="8" fill="#12151b" stroke="#2a2f3a" stroke-width="1.3" />
+                  <text x="204" y="29" fill="#8b93a1" font-family="monospace" font-size="9">MAIN CHECKOUT (shared)</text>
+                  <rect x="202" y="34" width="128" height="22" rx="5" fill="#1c222c" stroke="#fb923c" stroke-width="1" />
+                  <text x="210" y="48" fill="#e6e8ee" font-family="monospace" font-size="10">%12 Claude Code</text>
+                  <rect id="node-droid-rect" x="202" y="62" width="128" height="22" rx="5" fill="#1c222c" stroke="#f07178" stroke-width="1.2" />
+                  <text id="node-droid-text" x="210" y="76" fill="#fecaca" font-family="monospace" font-size="10">%24 Droid (RACE)</text>
+
+                  <!-- Checkout 2: wt/auth-jwt -->
+                  <rect x="194" y="112" width="144" height="48" rx="8" fill="#12151b" stroke="#3dd68c" stroke-opacity="0.45" stroke-width="1.3" />
+                  <text x="204" y="126" fill="#3dd68c" font-family="monospace" font-size="9.5">WT: wt/auth-jwt</text>
+                  <rect x="202" y="131" width="128" height="22" rx="5" fill="#1c222c" stroke="#38bdf8" stroke-width="1" />
+                  <text x="210" y="145" fill="#e6e8ee" font-family="monospace" font-size="10">%18 Grok Build</text>
+
+                  <!-- File Collision Nodes -->
+                  <rect id="node-col-1" x="410" y="38" width="142" height="44" rx="7" fill="rgba(240,113,120,0.14)" stroke="#f07178" stroke-width="1.4" />
+                  <text id="node-col-1-t" x="481" y="56" text-anchor="middle" fill="#fecaca" font-family="monospace" font-size="10.5" font-weight="700">⚠ auth.rs</text>
+                  <text id="node-col-1-s" x="481" y="71" text-anchor="middle" fill="#f07178" font-family="monospace" font-size="8.8">ACTIVE RACE · L142-189</text>
+
+                  <rect x="410" y="110" width="142" height="44" rx="7" fill="rgba(245,184,65,0.12)" stroke="#f5b841" stroke-width="1.4" />
+                  <text x="481" y="128" text-anchor="middle" fill="#fde68a" font-family="monospace" font-size="10.5" font-weight="700">△ api.ts</text>
+                  <text x="481" y="143" text-anchor="middle" fill="#f5b841" font-family="monospace" font-size="8.8">MERGE HOTSPOT · 2 WTs</text>
+                </svg>
+
+                <!-- Collision List -->
+                <div class="collision-item sev-race selected" data-col="race" id="col-card-race">
+                  <div class="col-top">
+                    <span class="col-file">apps/desktop/src-tauri/src/auth.rs</span>
+                    <span class="sev-pill race" id="race-pill">● Active Race</span>
+                  </div>
+                  <div class="col-agents">
+                    <span class="agent-chip"><span class="agent-dot" style="background:#fb923c"></span>%12 Claude Code (main)</span>
+                    <span>↔</span>
+                    <span class="agent-chip"><span class="agent-dot" style="background:#3dd68c"></span>%24 Factory Droid (main)</span>
+                  </div>
+                  <div class="col-meta" id="race-meta">Same working directory · Overlapping hunk L142–L189 · Last edit 4s ago</div>
+                </div>
+
+                <div class="collision-item sev-hotspot" data-col="hotspot" id="col-card-hotspot">
+                  <div class="col-top">
+                    <span class="col-file">apps/desktop/src/api.ts</span>
+                    <span class="sev-pill hotspot">▲ Merge Hotspot</span>
+                  </div>
+                  <div class="col-agents">
+                    <span class="agent-chip"><span class="agent-dot" style="background:#fb923c"></span>%12 Claude Code (main)</span>
+                    <span>↔</span>
+                    <span class="agent-chip"><span class="agent-dot" style="background:#38bdf8"></span>%18 Grok Build (wt/auth-jwt)</span>
+                  </div>
+                  <div class="col-meta">Sibling worktrees (same git-common-dir) · Both modified export block L64–L92</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Collision Inspector -->
+            <div class="panel-box">
+              <div class="panel-head">
+                <span id="insp-title">Inspector · auth.rs (Active Race)</span>
+                <span style="color:var(--danger);" id="insp-sev">CLOBBER RISK</span>
+              </div>
+              <div class="panel-body" id="insp-body">
+                <p style="margin:0 0 8px;font-size:13px;color:var(--fg-soft);">
+                  Two agents share the <code style="color:#93c5fd;">main</code> working tree and both issued edit tool calls targeting <code style="color:#fecaca;">verify_session_token()</code> within the last 18 seconds.
+                </p>
+                <div class="overlap-diff">
+                  <div class="diff-hdr">
+                    <span>Overlap Region: L142–L156</span>
+                    <span>%12 Claude (blue) vs %24 Droid (red)</span>
+                  </div>
+                  <div class="diff-lines">
+                    <div class="dl hunk">@@ -142,8 +142,14 @@ pub fn verify_session_token(raw: &amp;str) {</div>
+                    <div class="dl ctx">  let claims = decode_claims(raw)?;</div>
+                    <div class="dl add-a">+ // [%12 Claude] enforce 30-day sliding rotation window</div>
+                    <div class="dl add-a">+ if claims.expires_at &lt; now + Duration::days(3) { rotate(&amp;claims)?; }</div>
+                    <div class="dl add-b">+ // [%24 Droid] strict constant-time HMAC signature check</div>
+                    <div class="dl add-b">+ verify_hmac_ct(&amp;claims.sig, &amp;secret)?;</div>
+                    <div class="dl ctx">  Ok(claims.subject)</div>
+                  </div>
+                </div>
+                <div class="btn-row">
+                  <button class="btn primary" id="btn-fork-fix">⚡ Fork %24 Droid into Isolated Worktree</button>
+                  <button class="btn danger" id="btn-pause-agent">⏸ Send Ctrl-C Pause to %24</button>
+                  <button class="btn" id="btn-jump-race">↗ Jump to %12</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 2: FLEET DECK (INLINE TRIAGE + RELAY) -->
+        <div class="view-panel" id="view-deck">
+          <div class="deck-grid">
+            <!-- Agent 1: Waiting on You (interactive inline reply!) -->
+            <div class="agent-card waiting" id="card-grok">
+              <div class="ac-head">
+                <div class="ac-id">
+                  <span class="cli-badge cli-grok">/</span>
+                  <div>
+                    <div class="ac-name">Grok Build · <span style="color:var(--muted);font-weight:500;">grok-4.7-build</span></div>
+                    <div class="ac-where">work · wt/auth-jwt · %18</div>
+                  </div>
+                </div>
+                <span class="state-pill st-waiting" id="grok-state">Waiting on you</span>
+              </div>
+              <div class="ac-summary" id="grok-prompt">
+                [Permission Prompt] Run command: <code>cargo test -p sparkmux-core auth</code> to validate JWT expiry edge cases? [y/N]
+              </div>
+              <div class="ac-files">
+                <span class="file-tag warm">▲ api.ts (+34/-8)</span>
+                <span class="file-tag">jwt_guard.rs (+92/-0)</span>
+              </div>
+              <div class="inline-reply" id="grok-reply-row">
+                <input type="text" id="grok-input" placeholder="Reply inline via send-keys -H (or click Approve)..." />
+                <button class="btn ok" id="btn-grok-approve">✓ Approve (y)</button>
+                <button class="btn" id="btn-grok-send">Send</button>
+              </div>
+              <div class="ac-foot">
+                <span>$1.42 · 88% cache · 2 subagents</span>
+                <span>0 tab switches</span>
+              </div>
+            </div>
+
+            <!-- Agent 2: Finished (interactive Cross-Agent Relay!) -->
+            <div class="agent-card finished">
+              <div class="ac-head">
+                <div class="ac-id">
+                  <span class="cli-badge cli-claude">✳</span>
+                  <div>
+                    <div class="ac-name">Claude Code · <span style="color:var(--muted);font-weight:500;">claude-opus-4-6</span></div>
+                    <div class="ac-where">work · main · %12</div>
+                  </div>
+                </div>
+                <span class="state-pill st-finished">Finished</span>
+              </div>
+              <div class="ac-summary">
+                Implemented sliding JWT refresh rotation across 4 files (+184 / -22). Ready for adversarial security review &amp; regression tests.
+              </div>
+              <div class="ac-files">
+                <span class="file-tag hot">● auth.rs (+81/-14)</span>
+                <span class="file-tag warm">▲ api.ts (+29/-4)</span>
+                <span class="file-tag">web_protocol.rs (+74/-4)</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn primary" id="btn-open-relay">⇄ Relay Diff to Another Agent…</button>
+                <button class="btn" onclick="toast('Opened Gits ChangeGraph filtered to %12 Claude Code')">⬡ Inspect Diff</button>
+              </div>
+              <div class="ac-foot">
+                <span>$2.18 (Bedrock) · 81% cache · 3 subagents</span>
+                <span>Finished 12s ago</span>
+              </div>
+            </div>
+
+            <!-- Agent 3: Running -->
+            <div class="agent-card">
+              <div class="ac-head">
+                <div class="ac-id">
+                  <span class="cli-badge cli-agy">✦</span>
+                  <div>
+                    <div class="ac-name">Antigravity CLI · <span style="color:var(--muted);font-weight:500;">gemini-3-pro</span></div>
+                    <div class="ac-where">work · wt/ui-polish · %21</div>
+                  </div>
+                </div>
+                <span class="state-pill st-running">Running</span>
+              </div>
+              <div class="ac-summary" id="agy-summary">
+                [Tool: edit_file] Updating StatusBar halo transitions and PopoutWindow target pinning in <code>StatusBar.tsx</code>…
+              </div>
+              <div class="ac-files">
+                <span class="file-tag">StatusBar.tsx (+46/-11)</span>
+                <span class="file-tag">popoutModel.ts (+18/-2)</span>
+              </div>
+              <div class="ac-foot">
+                <span>$0.74 · 89% cache · 1 subagent</span>
+                <span>Quota 5h: 72% left</span>
+              </div>
+            </div>
+
+            <!-- Agent 4: Droid -->
+            <div class="agent-card race" id="card-droid">
+              <div class="ac-head">
+                <div class="ac-id">
+                  <span class="cli-badge cli-droid">●</span>
+                  <div>
+                    <div class="ac-name">Factory Droid · <span style="color:var(--muted);font-weight:500;">droid-sonnet</span></div>
+                    <div class="ac-where" id="droid-where">work · main · %24</div>
+                  </div>
+                </div>
+                <span class="state-pill st-running">Running</span>
+              </div>
+              <div class="ac-summary">
+                [Tool: write_file] Hardening constant-time signature validation in <code>auth.rs</code> and adding fuzz fixtures.
+              </div>
+              <div class="ac-files">
+                <span class="file-tag hot" id="droid-hot-tag">● auth.rs (RACE w/ %12)</span>
+                <span class="file-tag">auth_fuzz.rs (+64/-0)</span>
+              </div>
+              <div class="ac-foot">
+                <span>$0.48 · 79% cache · 1 subagent</span>
+                <span>PID isolated</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Cross-Agent Relay Drawer -->
+          <div class="relay-drawer" id="relay-drawer">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-family:var(--font-mono);font-size:12.5px;color:#93c5fd;">⇄ CROSS-AGENT RELAY · %12 Claude Code → Target Agent (Read-Only Handoff Brief)</strong>
+              <button class="btn" id="btn-close-relay" style="padding:3px 8px;">✕</button>
+            </div>
+            <div class="relay-grid">
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <label style="font-family:var(--font-mono);font-size:11px;color:var(--muted);">Target Agent Pane
+                  <select class="relay-select" id="relay-target" style="margin-top:4px;">
+                    <option value="agy">%21 Antigravity CLI (wt/ui-polish)</option>
+                    <option value="grok">%18 Grok Build (wt/auth-jwt)</option>
+                    <option value="new">+ Spawn Fresh Worktree Tab (Antigravity)</option>
+                  </select>
+                </label>
+                <label style="font-family:var(--font-mono);font-size:11px;color:var(--muted);">Handoff Playbook
+                  <select class="relay-select" id="relay-template" style="margin-top:4px;">
+                    <option value="review">Adversarial Security &amp; Edge-Case Review</option>
+                    <option value="tests">Write Regression &amp; Property Tests</option>
+                    <option value="continue">Continue Implementation From Diff</option>
+                  </select>
+                </label>
+                <div class="btn-row" style="margin-top:4px;">
+                  <button class="btn primary" id="btn-send-relay">⚡ Inject Brief via send-keys -H</button>
+                </div>
+              </div>
+              <div>
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:4px;">Generated Brief Preview (0 bytes written to ~/.claude)</div>
+                <div class="relay-preview" id="relay-preview"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 3: WORKTREE DISPATCH & PARALLEL RACE -->
+        <div class="view-panel" id="view-dispatch">
+          <div class="dispatch-layout">
+            <div class="panel-box">
+              <div class="panel-head">
+                <span>One-Click Worktree Dispatch / Model Race</span>
+                <span style="color:var(--ok);">git worktree add</span>
+              </div>
+              <div class="panel-body">
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:4px;">Select 1 agent (Worktree Spawn) or 2+ agents (Parallel Race)</div>
+                <div class="model-picker" id="race-picker">
+                  <button type="button" class="model-opt checked" data-cli="claude" aria-pressed="true"><span style="color:#fb923c;">✳</span> Claude Code</button>
+                  <button type="button" class="model-opt checked" data-cli="grok" aria-pressed="true"><span style="color:#38bdf8;">/</span> Grok Build</button>
+                  <button type="button" class="model-opt" data-cli="agy" aria-pressed="false"><span style="color:#c084fc;">✦</span> Antigravity CLI</button>
+                  <button type="button" class="model-opt" data-cli="droid" aria-pressed="false"><span style="color:#3dd68c;">●</span> Factory Droid</button>
+                </div>
+                <label style="display:block;font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:10px;">
+                  Branch Prefix (auto-appends agent slug)
+                  <input class="dispatch-input" id="race-branch" value="feat/rate-limiter" style="margin-top:4px;" />
+                </label>
+                <label style="display:block;font-family:var(--font-mono);font-size:11px;color:var(--muted);margin-bottom:12px;">
+                  Seed Prompt (injected via safe bracketed paste / send-keys -H)
+                  <textarea class="dispatch-textarea" id="race-prompt" rows="3" style="margin-top:4px;">Add per-IP sliding-window rate limiting to /api/upload-image with unit tests and zero new crate dependencies.</textarea>
+                </label>
+                <div class="btn-row">
+                  <button class="btn primary" id="btn-launch-race">🚀 Dispatch Race in Tiled Window</button>
+                </div>
+                <div id="race-status" style="margin-top:10px;font-family:var(--font-mono);font-size:11px;color:var(--muted);">
+                  Will create isolated worktrees under <code>.sparkmux-worktrees/feat-rate-limiter-*</code> and tile panes side-by-side.
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-box">
+              <div class="panel-head">
+                <span>Live Race Judge · Compare &amp; Adopt Winner</span>
+                <span style="color:var(--accent);">2 Contenders Finished</span>
+              </div>
+              <div class="panel-body">
+                <div class="race-cols">
+                  <div class="contender winner" id="cont-claude">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <strong style="font-size:13px;">✳ Claude Code</strong>
+                      <span class="sev-pill resolved" id="badge-cont-a">Recommended</span>
+                    </div>
+                    <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--muted);margin-top:2px;">wt/feat-rate-limiter-claude</div>
+                    <div class="metric-mini">
+                      <div class="mm-cell">Wall Time<b>1m 42s</b></div>
+                      <div class="mm-cell">Cost<b>$0.64</b></div>
+                      <div class="mm-cell">Diff Churn<b style="color:var(--ok);">+148 / -9</b></div>
+                      <div class="mm-cell">Cache Hit<b>86%</b></div>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--fg-soft);margin-bottom:8px;">
+                      Clean <code>VecDeque&lt;Instant&gt;</code> ring buffer, 6 edge-case tests, 0 clippy warnings.
+                    </div>
+                    <button class="btn ok" style="width:100%;justify-content:center;" onclick="adoptWinner('Claude Code', 'wt/feat-rate-limiter-claude', 'wt/feat-rate-limiter-grok')">✓ Adopt Winner &amp; Prune Loser</button>
+                  </div>
+
+                  <div class="contender" id="cont-grok">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <strong style="font-size:13px;">/ Grok Build</strong>
+                      <span class="sev-pill hotspot" id="badge-cont-b">Fastest</span>
+                    </div>
+                    <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--muted);margin-top:2px;">wt/feat-rate-limiter-grok</div>
+                    <div class="metric-mini">
+                      <div class="mm-cell">Wall Time<b style="color:var(--cyan);">58s</b></div>
+                      <div class="mm-cell">Cost<b style="color:var(--ok);">$0.31</b></div>
+                      <div class="mm-cell">Diff Churn<b>+212 / -18</b></div>
+                      <div class="mm-cell">Cache Hit<b>91%</b></div>
+                    </div>
+                    <div style="font-size:11.5px;color:var(--fg-soft);margin-bottom:8px;">
+                      Token-bucket limiter with background reaper task, 4 integration tests.
+                    </div>
+                    <button class="btn" style="width:100%;justify-content:center;" onclick="adoptWinner('Grok Build', 'wt/feat-rate-limiter-grok', 'wt/feat-rate-limiter-claude')">✓ Adopt Winner &amp; Prune Loser</button>
+                  </div>
+                </div>
+                <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted);background:#0a0c10;border:1px solid var(--border);border-radius:6px;padding:8px 10px;" id="adopt-log">
+                  Adopt performs a clean <code>git merge --ff-only</code> or <code>cherry-pick</code> onto your active branch, closes the losing tmux pane cleanly, and runs <code>git worktree remove</code>.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VIEW 4: FLEET BURN -->
+        <div class="view-panel" id="view-burn">
+          <div class="legend-row">
+            <span><i class="leg-dot" style="background:#3dd68c;"></i>Cache Read (84.6%)</span>
+            <span><i class="leg-dot" style="background:#5b8def;"></i>Uncached Input (7.1%)</span>
+            <span><i class="leg-dot" style="background:#a78bfa;"></i>Reasoning Tokens (5.2%)</span>
+            <span><i class="leg-dot" style="background:#f5b841;"></i>Output Tokens (3.1%)</span>
+          </div>
+          <div class="burn-bars">
+            <div class="burn-row">
+              <div class="burn-top">
+                <span><strong>✳ %12 Claude Code</strong> <span style="color:var(--muted);">· claude-opus-4-6 · 3 subagents</span></span>
+                <span><b>$2.18</b> <span style="color:var(--ok);">(saved $4.91 via cache)</span></span>
+              </div>
+              <div class="bar-track">
+                <div class="seg-cache" style="width:76%"></div>
+                <div class="seg-in" style="width:11%"></div>
+                <div class="seg-think" style="width:8%"></div>
+                <div class="seg-out" style="width:5%"></div>
+              </div>
+            </div>
+            <div class="burn-row">
+              <div class="burn-top">
+                <span><strong>/ %18 Grok Build</strong> <span style="color:var(--muted);">· grok-4.7-build · 2 subagents</span></span>
+                <span><b>$1.42</b> <span style="color:var(--ok);">(saved $3.65 via cache)</span></span>
+              </div>
+              <div class="bar-track">
+                <div class="seg-cache" style="width:86%"></div>
+                <div class="seg-in" style="width:5%"></div>
+                <div class="seg-think" style="width:5%"></div>
+                <div class="seg-out" style="width:4%"></div>
+              </div>
+            </div>
+            <div class="burn-row">
+              <div class="burn-top">
+                <span><strong>✦ %21 Antigravity CLI</strong> <span style="color:var(--muted);">· gemini-3-pro · 1 subagent</span></span>
+                <span><b>$0.74</b> <span style="color:var(--ok);">(saved $2.10 via cache)</span></span>
+              </div>
+              <div class="bar-track">
+                <div class="seg-cache" style="width:89%"></div>
+                <div class="seg-in" style="width:5%"></div>
+                <div class="seg-think" style="width:4%"></div>
+                <div class="seg-out" style="width:2%"></div>
+              </div>
+            </div>
+            <div class="burn-row">
+              <div class="burn-top">
+                <span><strong>● %24 Factory Droid</strong> <span style="color:var(--muted);">· droid-sonnet · 1 subagent</span></span>
+                <span><b>$0.48</b> <span style="color:var(--ok);">(saved $1.04 via cache)</span></span>
+              </div>
+              <div class="bar-track">
+                <div class="seg-cache" style="width:79%"></div>
+                <div class="seg-in" style="width:10%"></div>
+                <div class="seg-think" style="width:6%"></div>
+                <div class="seg-out" style="width:5%"></div>
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;font-family:var(--font-mono);font-size:11.5px;color:var(--muted);">
+            <span>Powered by cached <code>analytics::stats::TabAnalyticsStats</code> across all panes — zero redundant JSONL scans.</span>
+            <button class="btn" onclick="toast('Popped out standalone ?window=fleet monitor window!')">⧉ Pop Out Fleet Window</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulated SparkMux Status Bar -->
+      <div class="sim-statusbar">
+        <div>tmux 3.6a · <code>-L sparkmux</code> · 4 agents · 1 SSH jailed</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span>RAM 184 MB · CPU 4.2%</span>
+          <div class="sim-action-pill">
+            <span class="sim-pill-btn">≡ Logs</span>
+            <span class="sim-pill-btn">◈ Stats</span>
+            <span class="sim-pill-btn">⬡ GIT</span>
+            <span class="sim-pill-btn fleet-active">❖ Fleet <span class="fleet-alert-badge" id="status-fleet-badge">⚠ 2</span></span>
+            <span class="sim-pill-btn"><span style="width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block;"></span> Remote</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 PILLARS DEEP DIVE -->
+  <section id="pillars">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">03 · Feature Design</div>
+        <h2>Four Tightly Integrated Pillars</h2>
+        <p class="sec-desc">
+          Each pillar solves a real multi-agent failure mode using primitives SparkMux already owns (control mode, read-only transcript parsers, git introspection, and popout/mobile sync).
+        </p>
+      </div>
+    </div>
+
+    <div class="pillars-grid">
+      <div class="pillar-card">
+        <div class="pillar-num">Pillar 01 · Conflict Prevention</div>
+        <h3>Live File-Collision Radar</h3>
+        <p>
+          Continuously correlates dirty files and recent agent tool-call edits across every non-SSH pane on <code>-L sparkmux</code>. Groups sibling worktrees automatically via <code>git rev-parse --git-common-dir</code> to distinguish immediate same-checkout clobber races (🔴) from cross-worktree merge hotspots (🟡) — complete with overlapping line-range previews.
+        </p>
+        <div class="before-after">
+          <div class="ba-box before"><b>Today</b>You discover two agents overwrote <code>auth.rs</code> only after tests fail or git merge explodes.</div>
+          <div class="ba-box after"><b>With Fleet</b>Status pill pulses <code>⚠ 1</code> the moment two agents touch the same file; 1-click isolates one into a fresh worktree.</div>
+        </div>
+      </div>
+
+      <div class="pillar-card">
+        <div class="pillar-num">Pillar 02 · Safe Parallelism</div>
+        <h3>Worktree Dispatch &amp; Parallel Model Race</h3>
+        <p>
+          Spawn any supported CLI (<code>claude</code>, <code>grok</code>, <code>agy</code>, <code>droid</code>) into a clean, isolated <code>git worktree</code> with one click — or launch a <strong>Parallel Race</strong> giving the same prompt to 2–3 models side-by-side in a tiled tmux window. Compare wall time, USD cost, cache ratio, and diffs head-to-head, then 1-click <em>Adopt Winner</em> to merge and prune losers.
+        </p>
+        <div class="before-after">
+          <div class="ba-box before"><b>Today</b>Manually run <code>git worktree add</code>, open tabs, <code>cd</code>, paste prompts, compare diffs, and delete stale checkouts.</div>
+          <div class="ba-box after"><b>With Fleet</b>One modal spawns isolated worktrees, tiles them in tmux, compares contenders live, and cleans up automatically.</div>
+        </div>
+      </div>
+
+      <div class="pillar-card">
+        <div class="pillar-num">Pillar 03 · Zero-Context-Switch Flow</div>
+        <h3>Inline Triage &amp; Cross-Agent Relay</h3>
+        <p>
+          Approve permission prompts or answer <code>WAITING ON YOU</code> questions inline on any Fleet card via safe <code>send-keys -H</code> without leaving your active pane. When one agent finishes, click <strong>Relay</strong> to compose a structured, read-only context brief (branch, touched files, diff stats, last assistant conclusion) and inject it straight into a second agent (e.g., Claude → Antigravity review).
+        </p>
+        <div class="before-after">
+          <div class="ba-box before"><b>Today</b>Jump tabs to answer "y", then manually copy file paths &amp; summaries to ask another CLI to review.</div>
+          <div class="ba-box after"><b>With Fleet</b>1-click approve from Fleet Deck or Mobile PWA; 1-click structured Relay between any two CLIs.</div>
+        </div>
+      </div>
+
+      <div class="pillar-card">
+        <div class="pillar-num">Pillar 04 · Fleet Telemetry</div>
+        <h3>Socket-Wide Burn, Popout &amp; Mobile Parity</h3>
+        <p>
+          Aggregates SparkMux’s existing cached <code>TabAnalyticsStats</code> across every active pane into a live Fleet Burn dashboard (total USD spend, combined cache savings, token spectrum by agent, active subagent count). Ships with standalone multi-monitor popout support (<code>?window=fleet</code>) and full Mobile Remote PWA integration over existing WebSocket RPC.
+        </p>
+        <div class="before-after">
+          <div class="ba-box before"><b>Today</b>Stats HUD tracks one focused tab at a time; total multi-agent spend &amp; status require clicking every tab.</div>
+          <div class="ba-box after"><b>With Fleet</b>Single glance shows the entire swarm’s cost, health, collisions, and queue on desktop or phone.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARCHITECTURE -->
+  <section id="architecture">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">04 · Grounded SparkMux Architecture</div>
+        <h2>Native Integration with Zero Product-Rule Violations</h2>
+        <p class="sec-desc">
+          Designed specifically around SparkMux’s crate boundaries (<code>sparkmux-core</code> + <code>apps/desktop/src-tauri</code> + React 19 UI) so every tmux mutation stays in core and every external agent directory stays strictly read-only.
+        </p>
+      </div>
+    </div>
+
+    <div class="arch-card">
+      <svg class="arch-svg" viewBox="0 0 1060 290" aria-label="SparkMux Fleet Architecture Diagram">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#5b8def" />
+          </marker>
+          <marker id="arrowOk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#3dd68c" />
+          </marker>
+        </defs>
+
+        <!-- Column 1: Existing Read-Only Inputs -->
+        <text x="20" y="24" fill="#8b93a1" font-family="monospace" font-size="11" font-weight="700">1. EXISTING READ-ONLY SOURCES</text>
+        <rect x="20" y="38" width="240" height="52" rx="8" fill="#161a21" stroke="#2a2f3a" />
+        <text x="34" y="60" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">sparkmux-core Snapshot</text>
+        <text x="34" y="77" fill="#8b93a1" font-family="monospace" font-size="10.5">sessions · windows · panes · cwd · pid</text>
+
+        <rect x="20" y="102" width="240" height="52" rx="8" fill="#161a21" stroke="#2a2f3a" />
+        <text x="34" y="124" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">artifacts.rs + attention.rs</text>
+        <text x="34" y="141" fill="#8b93a1" font-family="monospace" font-size="10.5">read-only feeds · state · pending_ask</text>
+
+        <rect x="20" y="166" width="240" height="52" rx="8" fill="#161a21" stroke="#2a2f3a" />
+        <text x="34" y="188" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">analytics/ LIVE Cache</text>
+        <text x="34" y="205" fill="#8b93a1" font-family="monospace" font-size="10.5">cached TabAnalyticsStats · USD · tokens</text>
+
+        <rect x="20" y="230" width="240" height="46" rx="8" fill="#161a21" stroke="#2a2f3a" />
+        <text x="34" y="250" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">Git Read-Only (4s timeout)</text>
+        <text x="34" y="266" fill="#8b93a1" font-family="monospace" font-size="10.5">git-common-dir · status · diff -U0</text>
+
+        <!-- Arrows 1 -> 2 -->
+        <line x1="260" y1="64" x2="340" y2="115" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+        <line x1="260" y1="128" x2="340" y2="132" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+        <line x1="260" y1="192" x2="340" y2="152" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+        <line x1="260" y1="252" x2="340" y2="174" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+
+        <!-- Column 2: New Rust Fleet Modules -->
+        <text x="346" y="24" fill="#5b8def" font-family="monospace" font-size="11" font-weight="700">2. NEW TAURI BACKEND (src-tauri/src/)</text>
+        <rect x="346" y="38" width="320" height="148" rx="10" fill="rgba(91,141,239,0.09)" stroke="#5b8def" stroke-width="1.6" />
+        <text x="362" y="62" fill="#93c5fd" font-family="monospace" font-size="13" font-weight="700">fleet.rs — Fleet Correlator</text>
+        <text x="362" y="83" fill="#e6e8ee" font-family="monospace" font-size="11">• Groups panes by git-common-dir</text>
+        <text x="362" y="102" fill="#e6e8ee" font-family="monospace" font-size="11">• Detects Active Races &amp; Merge Hotspots</text>
+        <text x="362" y="121" fill="#e6e8ee" font-family="monospace" font-size="11">• Computes overlapping line ranges</text>
+        <text x="362" y="140" fill="#e6e8ee" font-family="monospace" font-size="11">• Rolls up Fleet Burn &amp; Relay briefs</text>
+        <text x="362" y="160" fill="#3dd68c" font-family="monospace" font-size="10.5">• Skips ssh panes (command_is_ssh jail)</text>
+
+        <rect x="346" y="198" width="320" height="78" rx="10" fill="rgba(61,214,140,0.08)" stroke="#3dd68c" stroke-width="1.5" />
+        <text x="362" y="220" fill="#3dd68c" font-family="monospace" font-size="13" font-weight="700">worktree.rs — Dispatch &amp; Judge</text>
+        <text x="362" y="240" fill="#e6e8ee" font-family="monospace" font-size="11">• git worktree add / remove (safe checks)</text>
+        <text x="362" y="259" fill="#e6e8ee" font-family="monospace" font-size="11">• Spawns via sparkmux-core + send-keys -H</text>
+
+        <!-- Arrows 2 -> 3 -->
+        <line x1="666" y1="96" x2="742" y2="76" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+        <line x1="666" y1="136" x2="742" y2="146" stroke="#5b8def" stroke-width="1.6" marker-end="url(#arrow)" />
+        <line x1="666" y1="236" x2="742" y2="226" stroke="#3dd68c" stroke-width="1.6" marker-end="url(#arrowOk)" />
+
+        <!-- Column 3: UI Surfaces -->
+        <text x="748" y="24" fill="#3dd68c" font-family="monospace" font-size="11" font-weight="700">3. REACT 19 + MOBILE SURFACES</text>
+        <rect x="748" y="38" width="292" height="66" rx="8" fill="#161a21" stroke="#3a4252" />
+        <text x="764" y="61" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">FleetHud.tsx + CollisionRadar</text>
+        <text x="764" y="79" fill="#8b93a1" font-family="monospace" font-size="10.5">Desktop overlay · ?window=fleet popout</text>
+        <text x="764" y="94" fill="#93c5fd" font-family="monospace" font-size="10.5">StatusBar.tsx action pill + badge</text>
+
+        <rect x="748" y="116" width="292" height="66" rx="8" fill="#161a21" stroke="#3a4252" />
+        <text x="764" y="139" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">WorktreeDispatch &amp; Relay UI</text>
+        <text x="764" y="157" fill="#8b93a1" font-family="monospace" font-size="10.5">Parallel Race Judge · Adopt Winner</text>
+        <text x="764" y="172" fill="#3dd68c" font-family="monospace" font-size="10.5">Inline reply &amp; structured Relay modal</text>
+
+        <rect x="748" y="194" width="292" height="82" rx="8" fill="#161a21" stroke="#3a4252" />
+        <text x="764" y="217" fill="#e6e8ee" font-family="monospace" font-size="12" font-weight="700">Mobile Remote PWA (web_server)</text>
+        <text x="764" y="235" fill="#8b93a1" font-family="monospace" font-size="10.5">Same JSON-RPC commands over WS</text>
+        <text x="764" y="251" fill="#f5b841" font-family="monospace" font-size="10.5">Collision alerts + 1-tap inline approve</text>
+        <text x="764" y="266" fill="#8b93a1" font-family="monospace" font-size="10.5">Works seamlessly over LAN / Tailscale</text>
+      </svg>
+
+      <!-- Concrete API Contracts -->
+      <div class="code-grid">
+        <div class="code-panel">
+          <div class="code-panel-head">
+            <span>src-tauri/src/fleet.rs (Tauri + WS RPC)</span>
+            <span style="color:var(--ok);">Read-Only Snapshot</span>
+          </div>
+          <pre><span class="kw">pub struct</span> <span class="ty">FleetSnapshot</span> {
+  <span class="kw">pub</span> agents: <span class="ty">Vec</span>&lt;<span class="ty">FleetAgentRow</span>&gt;,       <span class="cm">// pane + cli + worktree + burn</span>
+  <span class="kw">pub</span> repos: <span class="ty">Vec</span>&lt;<span class="ty">FleetRepoGroup</span>&gt;,       <span class="cm">// grouped by git-common-dir</span>
+  <span class="kw">pub</span> collisions: <span class="ty">Vec</span>&lt;<span class="ty">FileCollision</span>&gt;,  <span class="cm">// ActiveRace | MergeHotspot</span>
+  <span class="kw">pub</span> total_usd: <span class="ty">f64</span>,
+  <span class="kw">pub</span> cache_hit_ratio: <span class="ty">f64</span>,
+  <span class="kw">pub</span> ssh_jailed_count: <span class="ty">usize</span>,
+}
+
+<span class="cm">// 6 clean commands exposed in lib.rs &amp; web_server.rs</span>
+<span class="fn">fleet_snapshot</span>(panes)        <span class="cm">// 2s throttled cross-pane rollup</span>
+<span class="fn">fleet_collision_diff</span>(col_id) <span class="cm">// overlapping hunks side-by-side</span>
+<span class="fn">fleet_relay_brief</span>(src, tpl)  <span class="cm">// read-only summary + diff stats</span>
+<span class="fn">fleet_worktree_spawn</span>(spec)   <span class="cm">// worktree add + core new_window</span>
+<span class="fn">fleet_worktree_adopt</span>(spec)   <span class="cm">// ff-merge / cherry-pick winner</span>
+<span class="fn">fleet_worktree_prune</span>(path)   <span class="cm">// safe clean worktree removal</span></pre>
+        </div>
+
+        <div class="code-panel">
+          <div class="code-panel-head">
+            <span>Collision Detection Algorithm</span>
+            <span style="color:var(--cyan);">Bounded · O(panes + dirty)</span>
+          </div>
+          <pre><span class="cm">// 1. Resolve repo identity per non-SSH pane (cached by cwd)</span>
+common_dir = <span class="fn">git</span>(<span class="st">"rev-parse --path-format=absolute --git-common-dir"</span>)
+top_level  = <span class="fn">git</span>(<span class="st">"rev-parse --show-toplevel"</span>)
+
+<span class="cm">// 2. Union dirty working-tree files + recent transcript edits</span>
+touched[pane] = <span class="fn">git_status_files</span>(top_level) ∪ <span class="fn">transcript_edits</span>(pane)
+
+<span class="cm">// 3. Group by (common_dir, rel_path) across all active agents</span>
+<span class="kw">for</span> (path, panes) <span class="kw">in</span> by_file <span class="kw">where</span> panes.len() >= 2 {
+  severity = <span class="kw">if</span> panes.share_same(top_level) {
+    <span class="ty">CollisionSeverity::ActiveRace</span>    <span class="cm">// 🔴 immediate overwrite risk</span>
+  } <span class="kw">else</span> {
+    <span class="ty">CollisionSeverity::MergeHotspot</span>  <span class="cm">// 🟡 future merge conflict</span>
+  };
+  hunks = <span class="fn">overlapping_line_ranges</span>(panes, path);
+}</pre>
+        </div>
+      </div>
+
+      <!-- Product Rules Verification -->
+      <div class="rules-grid">
+        <div class="rule-item">
+          <div class="rule-check">✓ AGENTS.md INVARIANT</div>
+          <strong>Private <code>-L sparkmux</code> Only</strong>
+          <p>All worktree tabs, splits, and inline replies route exclusively through <code>sparkmux-core</code>. Never touches the default tmux server.</p>
+        </div>
+        <div class="rule-item">
+          <div class="rule-check">✓ AGENTS.md INVARIANT</div>
+          <strong>100% Read-Only Transcripts</strong>
+          <p>Never writes into <code>~/.claude</code>, <code>~/.grok</code>, <code>~/.gemini</code>, or <code>~/.factory</code>. Relay injects via tmux <code>send-keys -H</code> only.</p>
+        </div>
+        <div class="rule-item">
+          <div class="rule-check">✓ AGENTS.md INVARIANT</div>
+          <strong>SSH Pane Isolation</strong>
+          <p>Any pane matching <code>attention::command_is_ssh</code> is excluded from local git/worktree correlation and shown as jailed.</p>
+        </div>
+        <div class="rule-item">
+          <div class="rule-check">✓ AGENTS.md INVARIANT</div>
+          <strong>Zero <code>capture-pane</code> Polling</strong>
+          <p>No screen scraping! Status, edits, and questions come strictly from existing read-only transcript feeds and bounded git commands.</p>
+        </div>
+        <div class="rule-item">
+          <div class="rule-check">✓ telemetry.rs INVARIANT</div>
+          <strong>Status Bar Tests Preserved</strong>
+          <p>Keeps the exact <code>.status</code> CSS block and RAM/CPU/Recipes markers asserted by <code>src-tauri/src/telemetry.rs</code> untouched.</p>
+        </div>
+        <div class="rule-item">
+          <div class="rule-check">✓ SNAPSHOT COMPATIBLE</div>
+          <strong>Reboot-Surviving Worktrees</strong>
+          <p>Worktree tabs are real tmux panes with real cwds — existing <code>workspace_snapshot.rs</code> autosave &amp; <code>--resume</code> restore them automatically.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PHASED BUILD ROADMAP -->
+  <section id="roadmap">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">05 · Incremental Engineering Plan</div>
+        <h2>Phased Delivery Roadmap</h2>
+        <p class="sec-desc">
+          Cleanly split into four shippable slices — each with unit/fixture tests, <code>cargo clippy -- -D warnings</code> compliance, and zero regressions. You can approve all four phases or kick off Phases 1–2 as a fast MVP.
+        </p>
+      </div>
+    </div>
+
+    <div class="phases">
+      <div class="phase-card">
+        <div class="phase-top">
+          <span class="phase-tag">Phase 1 · Foundation</span>
+          <span class="phase-scope">Backend + Radar UI</span>
+        </div>
+        <h3>Fleet Correlator &amp; Live Collision Radar</h3>
+        <ul class="phase-list">
+          <li>Add <code>src-tauri/src/fleet.rs</code> with <code>git-common-dir</code> grouping, Active Race vs Merge Hotspot detection, and line-overlap diff inspection.</li>
+          <li>Wire <code>fleet_snapshot</code> &amp; <code>fleet_collision_diff</code> in <code>lib.rs</code> and <code>api.ts</code>.</li>
+          <li>Add <code>Fleet</code> button + pulsing collision badge inside <code>StatusBar.tsx</code>’s <code>.status-action-pill</code> (passing <code>telemetry.rs</code> invariants).</li>
+          <li>Build synthetic git-worktree fixture tests verifying race, hotspot, and SSH-jail exclusion.</li>
+        </ul>
+      </div>
+
+      <div class="phase-card">
+        <div class="phase-top">
+          <span class="phase-tag">Phase 2 · Triage &amp; Relay</span>
+          <span class="phase-scope">Deck + Popout</span>
+        </div>
+        <h3>Fleet Deck, Inline Reply &amp; Cross-Agent Relay</h3>
+        <ul class="phase-list">
+          <li>Build <code>FleetHud.tsx</code> with live agent cards, worktree badges, touched-file pills, and 1-click jump to pane.</li>
+          <li>Add inline triage reply bar using existing <code>pane_write</code> / <code>send-keys -H</code> (no tab switching required).</li>
+          <li>Implement <code>fleet_relay_brief</code> + Relay popover with playbooks (Review, Tests, Continue) across any pair of CLIs.</li>
+          <li>Register <code>?window=fleet</code> in <code>popoutModel.ts</code> and <code>PopoutWindow.tsx</code>.</li>
+        </ul>
+      </div>
+
+      <div class="phase-card">
+        <div class="phase-top">
+          <span class="phase-tag">Phase 3 · Dispatch</span>
+          <span class="phase-scope">Worktrees + Race</span>
+        </div>
+        <h3>Worktree Spawner &amp; Parallel Model Race Judge</h3>
+        <ul class="phase-list">
+          <li>Add <code>src-tauri/src/worktree.rs</code> for safe <code>git worktree add</code>, branch naming, cleanup checks, and safe merge/cherry-pick adoption.</li>
+          <li>Create tiled worktree windows via <code>sparkmux-core</code> and auto-launch selected CLI (<code>claude</code>, <code>grok</code>, <code>agy</code>, <code>droid</code>) with optional seed prompt.</li>
+          <li>Build side-by-side Race Judge comparing wall time, cost, cache efficiency, and file diffs with 1-click <em>Adopt Winner &amp; Prune Loser</em>.</li>
+        </ul>
+      </div>
+
+      <div class="phase-card">
+        <div class="phase-top">
+          <span class="phase-tag">Phase 4 · Telemetry &amp; Mobile</span>
+          <span class="phase-scope">Burn + PWA</span>
+        </div>
+        <h3>Fleet Burn Rollup &amp; Mobile Remote Parity</h3>
+        <ul class="phase-list">
+          <li>Aggregate cached <code>TabAnalyticsStats</code> into the Fleet Burn breakdown (cost, cache savings, stacked token bars, subagent counts).</li>
+          <li>Expose Fleet RPC handlers in <code>web_server.rs</code> so the Mobile PWA shows live collision banners and Fleet triage cards over LAN/Tailscale.</li>
+          <li>Run full test matrix: <code>cargo test --workspace</code>, <code>cargo clippy --workspace -- -D warnings</code>, <code>npm run build --prefix apps/desktop</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- DECISION CALLOUT -->
+  <div class="decision-box">
+    <div>
+      <h2>Ready to Build SparkMux Fleet?</h2>
+      <p>
+        No code has been changed yet. Review the interactive prototype above and reply in the terminal with how you’d like to proceed — we can ship the full 4-phase rollout, start with Phases 1–2 (Collision Radar + Fleet Deck + Relay), or adjust any detail first.
+      </p>
+    </div>
+    <div class="choice-pills">
+      <span class="choice-pill rec">★ Option A: Build Phases 1–4</span>
+      <span class="choice-pill">Option B: Start w/ Phase 1–2 MVP</span>
+      <span class="choice-pill">Option C: Tweak Scope First</span>
+    </div>
+  </div>
+
+  <footer class="page-foot">
+    <span>SparkMux Feature Proposal · docs/proposals/sparkmux-fleet-proposal.html</span>
+    <span>Grounded in SparkMux v0.1.90 · Zero external runtime dependencies</span>
+  </footer>
+</main>
+
+<div class="toast-bar" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+  // Toast & HTML escaping helpers
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+  }
+
+  // Tab switching inside prototype
+  const tabs = document.querySelectorAll(".proto-tab");
+  const views = document.querySelectorAll(".view-panel");
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      const target = tab.dataset.view;
+      tabs.forEach((t) => {
+        const isOn = t === tab;
+        t.classList.toggle("active", isOn);
+        t.setAttribute("aria-selected", String(isOn));
+      });
+      views.forEach((v) => v.classList.toggle("active", v.id === "view-" + target));
+    });
+  });
+
+  // Collision Radar interactivity
+  let raceResolved = false;
+
+  function renderInspector(kind) {
+    const title = document.getElementById("insp-title");
+    const sev = document.getElementById("insp-sev");
+    const body = document.getElementById("insp-body");
+    if (kind === "race") {
+      if (raceResolved) {
+        title.textContent = "Inspector · auth.rs (Isolated)";
+        sev.textContent = "RESOLVED";
+        sev.style.color = "var(--ok)";
+        body.innerHTML = `
+          <p style="margin:0 0 12px;font-size:13px;color:var(--fg-soft);">
+            <strong style="color:var(--ok);">Race eliminated.</strong> <code>%24 Factory Droid</code> was cleanly forked into isolated worktree <code>wt/droid-auth-hmac</code>. Both agents can now continue in parallel without overwriting each other on disk.
+          </p>
+          <div class="btn-row">
+            <button class="btn" onclick="resetRace()">↺ Replay Active Race Demo</button>
+          </div>
+        `;
+        return;
+      }
+      title.textContent = "Inspector · auth.rs (Active Race)";
+      sev.textContent = "CLOBBER RISK";
+      sev.style.color = "var(--danger)";
+      body.innerHTML = `
+        <p style="margin:0 0 8px;font-size:13px;color:var(--fg-soft);">
+          Two agents share the <code style="color:#93c5fd;">main</code> working tree and both issued edit tool calls targeting <code style="color:#fecaca;">verify_session_token()</code> within the last 18 seconds.
+        </p>
+        <div class="overlap-diff">
+          <div class="diff-hdr">
+            <span>Overlap Region: L142–L156</span>
+            <span>%12 Claude (blue) vs %24 Droid (red)</span>
+          </div>
+          <div class="diff-lines">
+            <div class="dl hunk">@@ -142,8 +142,14 @@ pub fn verify_session_token(raw: &amp;str) {</div>
+            <div class="dl ctx">  let claims = decode_claims(raw)?;</div>
+            <div class="dl add-a">+ // [%12 Claude] enforce 30-day sliding rotation window</div>
+            <div class="dl add-a">+ if claims.expires_at &lt; now + Duration::days(3) { rotate(&amp;claims)?; }</div>
+            <div class="dl add-b">+ // [%24 Droid] strict constant-time HMAC signature check</div>
+            <div class="dl add-b">+ verify_hmac_ct(&amp;claims.sig, &amp;secret)?;</div>
+            <div class="dl ctx">  Ok(claims.subject)</div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btn-fork-fix">⚡ Fork %24 Droid into Isolated Worktree</button>
+          <button class="btn danger" id="btn-pause-agent">⏸ Send Ctrl-C Pause to %24</button>
+          <button class="btn" id="btn-jump-race">↗ Jump to %12</button>
+        </div>
+      `;
+      bindRaceButtons();
+    } else {
+      title.textContent = "Inspector · api.ts (Merge Hotspot)";
+      sev.textContent = "CROSS-WORKTREE";
+      sev.style.color = "var(--warn)";
+      body.innerHTML = `
+        <p style="margin:0 0 8px;font-size:13px;color:var(--fg-soft);">
+          Isolated checkouts — no immediate disk overwrite — but both <code>main</code> and <code>wt/auth-jwt</code> added new RPC exports at the same block in <code>apps/desktop/src/api.ts</code>.
+        </p>
+        <div class="overlap-diff">
+          <div class="diff-hdr">
+            <span>Predicted Conflict Zone: L64–L78</span>
+            <span>main (%12) vs wt/auth-jwt (%18)</span>
+          </div>
+          <div class="diff-lines">
+            <div class="dl hunk">@@ -64,5 +64,11 @@ export async function syncActiveTarget(...)</div>
+            <div class="dl add-a">+ // [main · %12 Claude]</div>
+            <div class="dl add-a">+ export const rotateSessionToken = () =&gt; invoke("rotate_session_token");</div>
+            <div class="dl add-w">+ // [wt/auth-jwt · %18 Grok]</div>
+            <div class="dl add-w">+ export const verifyJwtClaims = () =&gt; invoke("verify_jwt_claims");</div>
+            <div class="dl ctx">  export async function snapshot(): Promise&lt;Snapshot&gt; {</div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn ok" onclick="toast('Relayed conflict heads-up to %18 Grok Build via send-keys -H')">⇄ Warn %18 About Overlap</button>
+          <button class="btn" onclick="toast('Opened Gits ChangeGraph side-by-side diff for api.ts')">⬡ Open in Diff Studio</button>
+        </div>
+      `;
+    }
+  }
+
+  function resolveRace() {
+    raceResolved = true;
+    document.getElementById("col-card-race").classList.remove("sev-race");
+    document.getElementById("col-card-race").classList.add("sev-resolved");
+    const pill = document.getElementById("race-pill");
+    pill.className = "sev-pill resolved";
+    pill.textContent = "✓ Isolated";
+    document.getElementById("race-meta").textContent = "Forked %24 to wt/droid-auth-hmac · Zero disk race remaining";
+    document.getElementById("radar-badge").textContent = "1";
+    document.getElementById("radar-badge").className = "tab-count accent";
+    document.getElementById("status-fleet-badge").textContent = "▲ 1";
+    document.getElementById("status-fleet-badge").style.color = "var(--warn)";
+    document.getElementById("status-fleet-badge").style.background = "var(--warn-dim)";
+    document.getElementById("status-fleet-badge").style.borderColor = "rgba(245,184,65,0.45)";
+    document.getElementById("rb-collisions").textContent = "0 races · 1 hotspot";
+    document.getElementById("rb-col-wrap").className = "rm warn";
+    document.getElementById("edge-race").setAttribute("stroke", "#3dd68c");
+    document.getElementById("edge-race-2").setAttribute("stroke", "#3dd68c");
+    document.getElementById("node-col-1").setAttribute("stroke", "#3dd68c");
+    document.getElementById("node-col-1").setAttribute("fill", "rgba(61,214,140,0.12)");
+    document.getElementById("node-col-1-t").setAttribute("fill", "#3dd68c");
+    document.getElementById("node-col-1-t").textContent = "✓ auth.rs";
+    document.getElementById("node-col-1-s").setAttribute("fill", "#3dd68c");
+    document.getElementById("node-col-1-s").textContent = "ISOLATED IN WT";
+    document.getElementById("node-droid-rect").setAttribute("stroke", "#3dd68c");
+    document.getElementById("node-droid-text").setAttribute("fill", "#3dd68c");
+    document.getElementById("node-droid-text").textContent = "%24 Droid (WT)";
+    document.getElementById("card-droid").classList.remove("race");
+    document.getElementById("droid-where").textContent = "work · wt/droid-auth-hmac · %24";
+    document.getElementById("droid-hot-tag").className = "file-tag";
+    document.getElementById("droid-hot-tag").textContent = "✓ auth.rs (isolated)";
+    renderInspector("race");
+    toast("Forked %24 Factory Droid into git worktree wt/droid-auth-hmac — race resolved!");
+  }
+
+  function resetRace() {
+    raceResolved = false;
+    document.getElementById("col-card-race").classList.add("sev-race");
+    document.getElementById("col-card-race").classList.remove("sev-resolved");
+    const pill = document.getElementById("race-pill");
+    pill.className = "sev-pill race";
+    pill.textContent = "● Active Race";
+    document.getElementById("race-meta").textContent = "Same working directory · Overlapping hunk L142–L189 · Last edit 4s ago";
+    document.getElementById("radar-badge").textContent = "2";
+    document.getElementById("radar-badge").className = "tab-count danger";
+    document.getElementById("status-fleet-badge").textContent = "⚠ 2";
+    document.getElementById("status-fleet-badge").style.color = "";
+    document.getElementById("status-fleet-badge").style.background = "";
+    document.getElementById("status-fleet-badge").style.borderColor = "";
+    document.getElementById("rb-collisions").textContent = "1 race · 1 hotspot";
+    document.getElementById("rb-col-wrap").className = "rm danger";
+    document.getElementById("edge-race").setAttribute("stroke", "#f07178");
+    document.getElementById("edge-race-2").setAttribute("stroke", "#f07178");
+    document.getElementById("node-col-1").setAttribute("stroke", "#f07178");
+    document.getElementById("node-col-1").setAttribute("fill", "rgba(240,113,120,0.14)");
+    document.getElementById("node-col-1-t").setAttribute("fill", "#fecaca");
+    document.getElementById("node-col-1-t").textContent = "⚠ auth.rs";
+    document.getElementById("node-col-1-s").setAttribute("fill", "#f07178");
+    document.getElementById("node-col-1-s").textContent = "ACTIVE RACE · L142-189";
+    document.getElementById("node-droid-rect").setAttribute("stroke", "#f07178");
+    document.getElementById("node-droid-text").setAttribute("fill", "#fecaca");
+    document.getElementById("node-droid-text").textContent = "%24 Droid (RACE)";
+    document.getElementById("card-droid").classList.add("race");
+    document.getElementById("droid-where").textContent = "work · main · %24";
+    document.getElementById("droid-hot-tag").className = "file-tag hot";
+    document.getElementById("droid-hot-tag").textContent = "● auth.rs (RACE w/ %12)";
+    renderInspector("race");
+  }
+
+  function bindRaceButtons() {
+    const forkBtn = document.getElementById("btn-fork-fix");
+    const pauseBtn = document.getElementById("btn-pause-agent");
+    const jumpBtn = document.getElementById("btn-jump-race");
+    if (forkBtn) forkBtn.addEventListener("click", resolveRace);
+    if (pauseBtn) pauseBtn.addEventListener("click", () => toast("Sent SIGINT (0x03) via send-keys -H to %24 Factory Droid"));
+    if (jumpBtn) jumpBtn.addEventListener("click", () => toast("Focused session 'work' → tab 'claude' → pane %12"));
+  }
+
+  document.querySelectorAll(".collision-item").forEach((item) => {
+    item.addEventListener("click", () => {
+      document.querySelectorAll(".collision-item").forEach((c) => c.classList.remove("selected"));
+      item.classList.add("selected");
+      renderInspector(item.dataset.col);
+    });
+  });
+  bindRaceButtons();
+
+  // Inline triage reply on Grok card
+  function submitGrokReply(text) {
+    const card = document.getElementById("card-grok");
+    const st = document.getElementById("grok-state");
+    const prompt = document.getElementById("grok-prompt");
+    const row = document.getElementById("grok-reply-row");
+    card.classList.remove("waiting");
+    st.className = "state-pill st-running";
+    st.textContent = "Running";
+    prompt.innerHTML = `[Dispatched via send-keys -H: <code>${escHtml(text)}</code>] Running <code>cargo test -p sparkmux-core auth</code> — 14 passed…`;
+    row.innerHTML = `<button class="btn" onclick="resetGrok()">↺ Reset Waiting Prompt</button>`;
+    document.getElementById("rb-waiting").textContent = "0";
+    toast(`Sent "${text}" inline to %18 Grok Build without leaving your current tab`);
+  }
+
+  function resetGrok() {
+    const card = document.getElementById("card-grok");
+    const st = document.getElementById("grok-state");
+    const prompt = document.getElementById("grok-prompt");
+    const row = document.getElementById("grok-reply-row");
+    card.classList.add("waiting");
+    st.className = "state-pill st-waiting";
+    st.textContent = "Waiting on you";
+    prompt.innerHTML = `[Permission Prompt] Run command: <code>cargo test -p sparkmux-core auth</code> to validate JWT expiry edge cases? [y/N]`;
+    row.innerHTML = `
+      <input type="text" id="grok-input" placeholder="Reply inline via send-keys -H (or click Approve)..." />
+      <button class="btn ok" id="btn-grok-approve">✓ Approve (y)</button>
+      <button class="btn" id="btn-grok-send">Send</button>
+    `;
+    document.getElementById("rb-waiting").textContent = "1";
+    bindGrokInline();
+  }
+
+  function bindGrokInline() {
+    const approve = document.getElementById("btn-grok-approve");
+    const send = document.getElementById("btn-grok-send");
+    const input = document.getElementById("grok-input");
+    if (approve) approve.addEventListener("click", () => submitGrokReply("y"));
+    if (send) send.addEventListener("click", () => submitGrokReply((input.value || "y").trim()));
+    if (input) input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitGrokReply((input.value || "y").trim());
+    });
+  }
+  bindGrokInline();
+
+  // Cross-Agent Relay drawer
+  const relayDrawer = document.getElementById("relay-drawer");
+  const relayTemplate = document.getElementById("relay-template");
+  const relayTarget = document.getElementById("relay-target");
+  const relayPreview = document.getElementById("relay-preview");
+
+  function updateRelayPreview() {
+    const tpl = relayTemplate.value;
+    const directive =
+      tpl === "review"
+        ? "Perform an adversarial security & concurrency review of the changes below. Flag any auth bypass, race condition, or missing error handling."
+        : tpl === "tests"
+          ? "Write targeted unit & regression tests covering token expiry boundaries, rotation idempotency, and malformed inputs."
+          : "Continue from this checkpoint: wire the new refresh endpoint into MobileApp.tsx and update web_protocol tests.";
+    relayPreview.textContent = `[SparkMux Fleet Relay from %12 Claude Code (branch: main)]
+Goal: ${directive}
+
+Touched files (+184 / -22):
+  • apps/desktop/src-tauri/src/auth.rs (+81 / -14)
+  • apps/desktop/src-tauri/src/web_protocol.rs (+74 / -4)
+  • apps/desktop/src/api.ts (+29 / -4)
+
+Last agent summary:
+  "Implemented sliding JWT refresh rotation across 4 files."`;
+  }
+
+  document.getElementById("btn-open-relay").addEventListener("click", () => {
+    updateRelayPreview();
+    relayDrawer.classList.add("open");
+  });
+  document.getElementById("btn-close-relay").addEventListener("click", () => {
+    relayDrawer.classList.remove("open");
+  });
+  relayTemplate.addEventListener("change", updateRelayPreview);
+  document.getElementById("btn-send-relay").addEventListener("click", () => {
+    const tgtLabel = relayTarget.options[relayTarget.selectedIndex].text;
+    if (relayTarget.value === "agy") {
+      document.getElementById("agy-summary").innerHTML =
+        `[Relay Received from %12 Claude] Reviewing 3 auth files (+184/-22) for security &amp; edge cases…`;
+    }
+    relayDrawer.classList.remove("open");
+    toast(`Relayed structured brief to ${tgtLabel}`);
+  });
+
+  // Worktree Dispatch & Race controls
+  document.querySelectorAll("#race-picker .model-opt").forEach((opt) => {
+    opt.addEventListener("click", () => {
+      const next = opt.classList.toggle("checked");
+      opt.setAttribute("aria-pressed", String(next));
+    });
+  });
+
+  document.getElementById("btn-launch-race").addEventListener("click", () => {
+    const selected = Array.from(document.querySelectorAll("#race-picker .model-opt.checked")).map((el) => el.dataset.cli);
+    if (selected.length === 0) {
+      toast("Select at least one coding agent CLI to dispatch.");
+      return;
+    }
+    const branch = escHtml((document.getElementById("race-branch").value || "feat/task").trim());
+    const status = document.getElementById("race-status");
+    const mode = selected.length > 1 ? `Parallel Race (${selected.length} tiled panes)` : "Isolated Worktree Tab";
+    status.innerHTML = `<span style="color:var(--ok);">✓ Dispatched ${mode}:</span> created ${selected.map((c) => `<code>${branch}-${c}</code>`).join(", ")} on <code>-L sparkmux</code>.`;
+    toast(`Dispatched ${selected.join(" + ")} into isolated git worktrees!`);
+  });
+
+  function adoptWinner(name, winnerWt, loserWt) {
+    document.getElementById("cont-claude").classList.toggle("winner", name === "Claude Code");
+    document.getElementById("cont-grok").classList.toggle("winner", name === "Grok Build");
+    document.getElementById("adopt-log").innerHTML =
+      `<span style="color:var(--ok);">✓ Adopted ${name}:</span> fast-forward merged <code>${winnerWt}</code> → <code>main</code>, closed losing pane, and pruned <code>${loserWt}</code>.`;
+    toast(`Adopted ${name} worktree and cleaned up ${loserWt}!`);
+  }
+</script>
+</body>
+</html>

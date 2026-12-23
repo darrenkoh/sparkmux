@@ -36,7 +36,9 @@ import {
   webServeStatus,
   type WebServeStatus,
   appTelemetry,
+  fleetSnapshot,
   llmUsage,
+  type FleetSnapshot,
   paneWrite,
   pasteIntoPane,
   controlConnect,
@@ -78,6 +80,8 @@ import { formatAppWindowTitle } from "./chrome/windowTitle";
 import AnalyticsHud from "./chrome/AnalyticsHud";
 import ChangeGraph from "./chrome/ChangeGraph";
 import DockedStatsPanel from "./chrome/DockedStatsPanel";
+import FleetHud from "./chrome/FleetHud";
+import { fleetPanesFromSnapshot, fleetStatusBadge } from "./chrome/fleetModel";
 import {
   DockWidthSplitter,
   DockHeightSplitter,
@@ -225,6 +229,8 @@ export default function App() {
   );
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [graphOpen, setGraphOpen] = useState(false);
+  const [fleetOpen, setFleetOpen] = useState(false);
+  const [fleetSnap, setFleetSnap] = useState<FleetSnapshot | null>(null);
   const [dockWidth, setDockWidth] = useState(() => {
     const raw = Number(window.localStorage.getItem("sparkmux.dockWidth"));
     if (Number.isFinite(raw) && raw >= DOCK_MIN_WIDTH && raw <= 960) return raw;
@@ -1531,6 +1537,61 @@ export default function App() {
     showToast,
   ]);
 
+  const popOutFleet = useCallback(() => {
+    const target: ActiveTarget = {
+      session_name: attachedSession ?? "sparkmux",
+      tab_id: visibleWindowId ?? "main",
+      tab_name: winName ?? "shell",
+      focused_pane: usagePaneId || focusedPane || "",
+      command: usageCommand,
+      cwd: usageCwd,
+      title: usageTitle,
+      pid: usagePid,
+    };
+    try {
+      window.localStorage.setItem(ACTIVE_TARGET_STORAGE_KEY, JSON.stringify(target));
+    } catch {}
+    setFleetOpen(false);
+    void openPopoutWindow("fleet", target).catch((e) => showToast(String(e)));
+  }, [
+    attachedSession,
+    visibleWindowId,
+    winName,
+    usagePaneId,
+    focusedPane,
+    usageCommand,
+    usageCwd,
+    usageTitle,
+    usagePid,
+    showToast,
+  ]);
+
+  useEffect(() => {
+    if (snap.sessions.length === 0) {
+      setFleetSnap(null);
+      return;
+    }
+    let cancelled = false;
+    const poll = () => {
+      const panes = fleetPanesFromSnapshot(snapRef.current);
+      if (panes.length === 0) {
+        if (!cancelled) setFleetSnap(null);
+        return;
+      }
+      void fleetSnapshot(panes)
+        .then((next) => {
+          if (!cancelled) setFleetSnap(next);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 4500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [snap.sessions.length]);
+
   async function insertRecipe(text: string) {
     const pane = outputPane;
     if (!pane || !canInsertRecipe(pane.command, pane.alternate)) return;
@@ -2195,6 +2256,29 @@ export default function App() {
                     onPopOut={popOutGits}
                   />
                 )}
+                {fleetOpen && (
+                  <FleetHud
+                    snapshot={snap}
+                    activeSession={attachedSession}
+                    activeCwd={outputPane?.path ?? ""}
+                    initialFleet={fleetSnap}
+                    onClose={() => setFleetOpen(false)}
+                    onPopOut={popOutFleet}
+                    onSelectPane={(sess, winId, paneId) => {
+                      setFleetOpen(false);
+                      void jumpToTarget(sess, winId, paneId);
+                    }}
+                    onRefreshTree={() => {
+                      void fetchSnapshot()
+                        .then((tree) => {
+                          snapRef.current = tree;
+                          setSnap(tree);
+                        })
+                        .catch(() => {});
+                    }}
+                    onToast={showToast}
+                  />
+                )}
                 </div>
               </div>
             </>
@@ -2220,8 +2304,11 @@ export default function App() {
           setOutputOpen((open) => !open);
         }}
         graphOpen={graphOpen}
+        fleetOpen={fleetOpen}
+        fleetBadge={fleetStatusBadge(fleetSnap)}
         onAnalytics={() => {
           setGraphOpen(false);
+          setFleetOpen(false);
           if (analyticsOpen || statsDocked) {
             setAnalyticsOpen(false);
             setStatsDocked(false);
@@ -2232,7 +2319,13 @@ export default function App() {
         }}
         onGraph={() => {
           setAnalyticsOpen(false);
+          setFleetOpen(false);
           setGraphOpen((open) => !open);
+        }}
+        onFleet={() => {
+          setAnalyticsOpen(false);
+          setGraphOpen(false);
+          setFleetOpen((open) => !open);
         }}
         onRecipes={() => setDialog({ kind: "recipes" })}
         webRunning={webStatus?.running ?? false}

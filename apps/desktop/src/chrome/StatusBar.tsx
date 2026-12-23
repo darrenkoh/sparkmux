@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LlmUsage } from "../types";
+import type { FleetStatusBadge } from "./fleetModel";
 import { usageChips, type UsageChip } from "./llmUsage";
 import {
   buildSparklinePaths,
@@ -503,9 +504,12 @@ export default function StatusBar({
   outputOpen,
   analyticsOpen,
   graphOpen,
+  fleetOpen,
+  fleetBadge,
   onOutput,
   onAnalytics,
   onGraph,
+  onFleet,
   onRecipes,
   webRunning,
   webModalOpen,
@@ -516,9 +520,12 @@ export default function StatusBar({
   outputOpen: boolean;
   analyticsOpen?: boolean;
   graphOpen?: boolean;
+  fleetOpen?: boolean;
+  fleetBadge?: FleetStatusBadge | null;
   onOutput: () => void;
   onAnalytics?: () => void;
   onGraph?: () => void;
+  onFleet?: () => void;
   onRecipes: () => void;
   webRunning?: boolean;
   webModalOpen?: boolean;
@@ -700,6 +707,24 @@ export default function StatusBar({
           >
             <span className="status-pill-btn-icon" aria-hidden="true">⬡</span>
             <span className="status-pill-btn-text">GIT</span>
+          </button>
+        )}
+        {onFleet && (
+          <button
+            type="button"
+            className={`status-pill-btn status-fleet${fleetOpen ? " open" : ""}${
+              fleetBadge && fleetBadge.tone === "danger" ? " has-race" : ""
+            }`}
+            aria-pressed={fleetOpen}
+            aria-label="SparkMux Fleet mission control"
+            title={fleetBadge?.title ?? "Open SparkMux Fleet mission control"}
+            onClick={onFleet}
+          >
+            <span className="status-pill-btn-icon" aria-hidden="true">❖</span>
+            <span className="status-pill-btn-text">Fleet</span>
+            {fleetBadge && fleetBadge.text && (
+              <span className={`status-fleet-badge ${fleetBadge.tone}`}>{fleetBadge.text}</span>
+            )}
           </button>
         )}
         {onWebServe && (

@@ -1,6 +1,9 @@
 import { useState } from "react";
 
+import type { FleetSnapshot } from "../api";
 import type { ConnectionHealth } from "../transport";
+import { formatUsd } from "../chrome/analyticsFormat";
+import { fleetCacheRatio, fleetTotalUsd } from "../chrome/fleetModel";
 import { shortModelName } from "../chrome/miniStatModel";
 import { extractQuickOptions, quickOptionBytes, type QuickOption } from "../ios/quickReplyLogic";
 import type { Session } from "../types";
@@ -11,6 +14,7 @@ export interface MobileHomeScreenProps {
   sessions: Session[];
   activeTarget: PaneTarget | null;
   health: ConnectionHealth;
+  fleet?: FleetSnapshot | null;
   onSelectTarget: (target: PaneTarget) => void;
   onSendBytes: (paneId: string, bytes: number[]) => void;
   onNewSession: (name: string) => Promise<void>;
@@ -35,6 +39,7 @@ export default function MobileHomeScreen({
   sessions,
   activeTarget,
   health,
+  fleet,
   onSelectTarget,
   onSendBytes,
   onNewSession,
@@ -199,6 +204,48 @@ export default function MobileHomeScreen({
               <span>Resume: {resumeInfo}</span>
               <strong>Open ›</strong>
             </button>
+          )}
+
+          {fleet && (fleet.collisions.length > 0 || fleet.agents.length > 0) && (
+            <section className="m-fleet-strip" aria-label="SparkMux Fleet status">
+              <div className="m-fleet-metrics">
+                <span>
+                  ❖ Fleet <b>{fleet.agents.length}</b>
+                </span>
+                <span>
+                  Spend <b>{formatUsd(fleetTotalUsd(fleet))}</b>
+                </span>
+                <span>
+                  Cache <b>{fleetCacheRatio(fleet).toFixed(0)}%</b>
+                </span>
+              </div>
+              {fleet.collisions.slice(0, 3).map((col) => {
+                const first = col.participants[0];
+                const isRace = col.severity === "active_race";
+                return (
+                  <button
+                    key={col.id}
+                    type="button"
+                    className={`m-fleet-col ${isRace ? "race" : "hotspot"}`}
+                    onClick={() => {
+                      if (first) {
+                        onSelectTarget({
+                          sessionName: first.session,
+                          windowId: first.window_id,
+                          paneId: first.pane_id,
+                        });
+                      }
+                    }}
+                  >
+                    <span className="m-fleet-col-badge">
+                      {isRace ? "⚠ RACE" : "▲ HOTSPOT"}
+                    </span>
+                    <span className="m-fleet-col-path">{col.path}</span>
+                    <span className="m-fleet-col-meta">{col.overlap_summary}</span>
+                  </button>
+                );
+              })}
+            </section>
           )}
 
           {(filter === "all" || filter === "waiting") && (

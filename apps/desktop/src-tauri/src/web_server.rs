@@ -1290,6 +1290,58 @@ async fn dispatch_rpc_inner(
             .map_err(|err| err.to_string())?;
             json_ok(crate::board_api::agent_board(panes).await?)
         }
+        "fleet_snapshot" => {
+            let panes: Vec<crate::fleet::FleetPaneInput> = serde_json::from_value(
+                args.get("panes")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(vec![])),
+            )
+            .map_err(|err| err.to_string())?;
+            json_ok(crate::fleet::fleet_snapshot(panes).await?)
+        }
+        "fleet_collision_diff" => {
+            let targets: Vec<crate::fleet::CollisionDiffTarget> = serde_json::from_value(
+                args.get("targets")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Array(vec![])),
+            )
+            .map_err(|err| err.to_string())?;
+            json_ok(
+                crate::fleet::fleet_collision_diff(
+                    str_arg(&args, "path"),
+                    str_arg(&args, "severity"),
+                    targets,
+                )
+                .await?,
+            )
+        }
+        "fleet_relay_brief" => {
+            let pane: crate::fleet::FleetPaneInput =
+                serde_json::from_value(args.get("pane").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| err.to_string())?;
+            json_ok(crate::fleet::fleet_relay_brief(pane, str_arg(&args, "template")).await?)
+        }
+        "fleet_worktree_list" => {
+            json_ok(crate::worktree::fleet_worktree_list(str_arg(&args, "repoCwd")).await?)
+        }
+        "fleet_worktree_spawn" => {
+            let spec: crate::worktree::WorktreeSpawnSpec =
+                serde_json::from_value(args.get("spec").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| err.to_string())?;
+            json_ok(crate::worktree::fleet_worktree_spawn_core(state, spec).await?)
+        }
+        "fleet_worktree_adopt" => {
+            let spec: crate::worktree::WorktreeAdoptSpec =
+                serde_json::from_value(args.get("spec").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| err.to_string())?;
+            json_ok(crate::worktree::fleet_worktree_adopt_core(state, spec).await?)
+        }
+        "fleet_worktree_prune" => {
+            let spec: crate::worktree::WorktreePruneSpec =
+                serde_json::from_value(args.get("spec").cloned().unwrap_or(Value::Null))
+                    .map_err(|err| err.to_string())?;
+            json_ok(crate::worktree::fleet_worktree_prune_core(state, spec).await?)
+        }
         "sync_active_target" => {
             let target = serde_json::from_value(args.get("target").cloned().unwrap_or(Value::Null))
                 .map_err(|err| err.to_string())?;
@@ -1365,6 +1417,27 @@ mod tests {
                 .and_then(|value| value.as_u64())
                 .unwrap_or(0)
                 > 0
+        );
+
+        let fleet = dispatch_rpc(
+            &state,
+            &tx,
+            &mut subs,
+            RpcRequest {
+                id: 9,
+                cmd: "fleet_snapshot".into(),
+                args: json!({ "panes": [] }),
+            },
+        )
+        .await;
+        assert!(fleet.ok, "{:?}", fleet.error);
+        let fleet_body = fleet.data.expect("fleet snapshot");
+        assert_eq!(
+            fleet_body
+                .get("agents")
+                .and_then(|v| v.as_array())
+                .map(|a| a.len()),
+            Some(0)
         );
 
         let unknown = dispatch_rpc(

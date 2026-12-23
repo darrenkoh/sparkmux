@@ -14,6 +14,7 @@ import {
 import type { Snapshot } from "../types";
 import AnalyticsHud from "./AnalyticsHud";
 import ChangeGraph from "./ChangeGraph";
+import FleetHud from "./FleetHud";
 import {
   ACTIVE_TARGET_STORAGE_KEY,
   readStoredActiveTarget,
@@ -133,6 +134,19 @@ export default function PopoutWindow({ kind }: { kind: PopoutWindowKind }) {
         isStandaloneWindow
         pinned={isPinned}
         onTogglePin={handleTogglePin}
+      />
+    );
+  }
+
+  if (kind === "fleet") {
+    return (
+      <FleetHud
+        snapshot={snap}
+        activeSession={resolved.session_name || null}
+        activeCwd={resolved.cwd}
+        onClose={handleClose}
+        onRefreshTree={refreshSnapshot}
+        isStandaloneWindow
       />
     );
   }

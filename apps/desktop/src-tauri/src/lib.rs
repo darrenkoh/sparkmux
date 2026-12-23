@@ -9,6 +9,7 @@ mod clip_image;
 mod commands;
 mod control;
 mod error;
+mod fleet;
 mod llm_usage;
 mod menu;
 mod notify_attention;
@@ -22,6 +23,7 @@ mod web_protocol;
 mod web_server;
 mod window_label;
 pub mod workspace_snapshot;
+mod worktree;
 
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
@@ -221,6 +223,13 @@ pub fn run() {
             open_path::resolve_existing_paths,
             notify_attention::post_attention_notification,
             board_api::agent_board,
+            fleet::fleet_snapshot,
+            fleet::fleet_collision_diff,
+            fleet::fleet_relay_brief,
+            worktree::fleet_worktree_list,
+            worktree::fleet_worktree_spawn,
+            worktree::fleet_worktree_adopt,
+            worktree::fleet_worktree_prune,
             relaunch::relaunch_after_update,
             commands::sync_active_target,
             commands::get_active_target,

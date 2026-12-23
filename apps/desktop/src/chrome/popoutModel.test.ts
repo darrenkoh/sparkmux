@@ -76,10 +76,12 @@ const sampleSnapshot: Snapshot = {
   ],
 };
 
-test("parsePopoutWindowKind identifies stats and gits window modes", () => {
+test("parsePopoutWindowKind identifies stats, gits, and fleet window modes", () => {
   assert.equal(parsePopoutWindowKind("?window=stats"), "stats");
   assert.equal(parsePopoutWindowKind("?window=gits"), "gits");
+  assert.equal(parsePopoutWindowKind("?window=fleet"), "fleet");
   assert.equal(parsePopoutWindowKind("window=STATS"), "stats");
+  assert.equal(parsePopoutWindowKind("window=FLEET"), "fleet");
   assert.equal(parsePopoutWindowKind("?window=unknown"), null);
   assert.equal(parsePopoutWindowKind(""), null);
 });

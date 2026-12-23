@@ -866,7 +866,7 @@ export function getActiveTarget(): Promise<ActiveTarget> {
 }
 
 export async function openPopoutWindow(
-  kind: "stats" | "gits",
+  kind: "stats" | "gits" | "fleet",
   target?: ActiveTarget,
 ): Promise<void> {
   if (target) await syncActiveTarget(target).catch(() => {});
@@ -880,5 +880,252 @@ export async function listenActiveTargetChanged(
   handler: (target: ActiveTarget) => void,
 ): Promise<UnlistenFn> {
   return rpcListen<ActiveTarget>("active-target-changed", handler);
+}
+
+// ---------------------------------------------------------------------------
+// SparkMux Fleet (Multi-Agent Mission Control, Collision Radar & Worktrees)
+// ---------------------------------------------------------------------------
+
+export interface FleetPaneInput {
+  session: string;
+  window_id: string;
+  window_name: string;
+  pane_id: string;
+  command: string;
+  cwd: string;
+  title: string;
+  pid: number;
+}
+
+export interface FleetBurn {
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  reasoning_tokens: number;
+  subagent_count: number;
+  lines_added: number;
+  lines_removed: number;
+  turn_count: number;
+  total_turn_duration_ms: number;
+  cost_ledger?: string;
+  active_model: string;
+}
+
+export interface FleetTouchedFile {
+  path: string;
+  status: string;
+  lines_added: number;
+  lines_removed: number;
+  agent_edited: boolean;
+  collision_severity: string | null;
+}
+
+export interface FleetAgentRow {
+  session: string;
+  window_id: string;
+  window_name: string;
+  pane_id: string;
+  cli: string;
+  model: string;
+  state: string;
+  detail: string;
+  pending_ask: string;
+  cwd: string;
+  repo_id: string | null;
+  repo_name: string | null;
+  worktree_path: string | null;
+  branch: string | null;
+  is_worktree: boolean;
+  touched_files: FleetTouchedFile[];
+  burn: FleetBurn;
+}
+
+export interface FleetWorktreeNode {
+  path: string;
+  branch: string;
+  is_main: boolean;
+  pane_ids: string[];
+}
+
+export interface FleetRepoGroup {
+  id: string;
+  name: string;
+  common_dir: string;
+  primary_path: string;
+  worktrees: FleetWorktreeNode[];
+  pane_ids: string[];
+  collision_count: number;
+}
+
+export interface CollisionParticipant {
+  session: string;
+  window_id: string;
+  window_name: string;
+  pane_id: string;
+  cli: string;
+  model: string;
+  worktree_path: string;
+  branch: string;
+  lines_added: number;
+  lines_removed: number;
+  hunk_ranges: [number, number][];
+}
+
+export interface FileCollision {
+  id: string;
+  repo_id: string;
+  repo_name: string;
+  path: string;
+  severity: "active_race" | "merge_hotspot" | string;
+  same_checkout: boolean;
+  participants: CollisionParticipant[];
+  overlap_summary: string;
+}
+
+export interface FleetSnapshot {
+  agents: FleetAgentRow[];
+  repos: FleetRepoGroup[];
+  collisions: FileCollision[];
+  active_race_count: number;
+  merge_hotspot_count: number;
+  waiting_count: number;
+  ssh_jailed_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cache_read_tokens: number;
+  total_cache_write_tokens: number;
+  total_reasoning_tokens: number;
+  total_subagents: number;
+  generated_at_ms: number;
+}
+
+export interface CollisionDiffTarget {
+  pane_id: string;
+  cli: string;
+  branch: string;
+  worktree_path: string;
+}
+
+export interface CollisionDiffSide {
+  pane_id: string;
+  cli: string;
+  branch: string;
+  worktree_path: string;
+  hunk_ranges: [number, number][];
+  diff: string;
+}
+
+export interface CollisionDiffResponse {
+  path: string;
+  severity: string;
+  sides: CollisionDiffSide[];
+}
+
+export interface RelayBriefResponse {
+  source_pane_id: string;
+  source_cli: string;
+  branch: string;
+  worktree_path: string;
+  touched_files: string[];
+  brief_text: string;
+}
+
+export interface WorktreeInfo {
+  path: string;
+  branch: string;
+  is_main: boolean;
+  head_sha: string;
+  dirty_count: number;
+  lines_added: number;
+  lines_removed: number;
+  ahead_commits: number;
+}
+
+export interface WorktreeSpawnSpec {
+  session: string;
+  repo_cwd: string;
+  branch_prefix: string;
+  clis: string[];
+  seed_prompt?: string;
+  window_name?: string;
+}
+
+export interface SpawnedWorktreePane {
+  cli: string;
+  branch: string;
+  worktree_path: string;
+  window_id: string;
+  pane_id: string;
+}
+
+export interface WorktreeSpawnReport {
+  session: string;
+  window_id: string;
+  window_name: string;
+  is_race: boolean;
+  spawned: SpawnedWorktreePane[];
+}
+
+export interface WorktreeAdoptSpec {
+  target_cwd: string;
+  winner_worktree: string;
+  winner_branch: string;
+  commit_uncommitted?: boolean;
+  prune_winner?: boolean;
+  loser_worktrees?: string[];
+  loser_branches?: string[];
+  loser_pane_ids?: string[];
+}
+
+export interface WorktreeAdoptReport {
+  merged_branch: string;
+  target_branch: string;
+  pruned_worktrees: string[];
+  closed_panes: string[];
+  summary: string;
+}
+
+export interface WorktreePruneSpec {
+  repo_cwd: string;
+  worktree_path: string;
+  branch?: string;
+  pane_ids?: string[];
+  force?: boolean;
+}
+
+export function fleetSnapshot(panes: FleetPaneInput[]): Promise<FleetSnapshot> {
+  return rpcInvoke("fleet_snapshot", { panes });
+}
+
+export function fleetCollisionDiff(
+  path: string,
+  severity: string,
+  targets: CollisionDiffTarget[],
+): Promise<CollisionDiffResponse> {
+  return rpcInvoke("fleet_collision_diff", { path, severity, targets });
+}
+
+export function fleetRelayBrief(
+  pane: FleetPaneInput,
+  template: "review" | "tests" | "continue",
+): Promise<RelayBriefResponse> {
+  return rpcInvoke("fleet_relay_brief", { pane, template });
+}
+
+export function fleetWorktreeList(repoCwd: string): Promise<WorktreeInfo[]> {
+  return rpcInvoke("fleet_worktree_list", { repoCwd });
+}
+
+export function fleetWorktreeSpawn(spec: WorktreeSpawnSpec): Promise<WorktreeSpawnReport> {
+  return rpcInvoke("fleet_worktree_spawn", { spec });
+}
+
+export function fleetWorktreeAdopt(spec: WorktreeAdoptSpec): Promise<WorktreeAdoptReport> {
+  return rpcInvoke("fleet_worktree_adopt", { spec });
+}
+
+export function fleetWorktreePrune(spec: WorktreePruneSpec): Promise<string> {
+  return rpcInvoke("fleet_worktree_prune", { spec });
 }
 

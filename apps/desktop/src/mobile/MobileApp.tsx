@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   agentBoard,
   controlConnect,
+  fleetSnapshot,
   killPane,
   killSession,
   killWindow,
@@ -13,8 +14,10 @@ import {
   paneWrite,
   snapshot,
   tmuxStatus,
+  type FleetSnapshot,
 } from "../api";
 import { boardPanesFromSnapshot } from "../chrome/agentBoard";
+import { fleetPanesFromSnapshot } from "../chrome/fleetModel";
 import { appShellHeight } from "../ios/posture";
 import { useDevicePosture } from "../ios/useDevicePosture";
 import {
@@ -65,6 +68,7 @@ export default function MobileApp() {
   const [status, setStatus] = useState<TmuxStatus | null>(null);
   const [snap, setSnap] = useState<Snapshot>({ sessions: [] });
   const [boardRows, setBoardRows] = useState<Awaited<ReturnType<typeof agentBoard>>>([]);
+  const [fleetSnap, setFleetSnap] = useState<FleetSnapshot | null>(null);
   const [booted, setBooted] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [health, setHealth] = useState<ConnectionHealth>(() => getConnectionHealth());
@@ -100,8 +104,13 @@ export default function MobileApp() {
       setBootError(st.error ?? null);
 
       const panes = boardPanesFromSnapshot(nextSnap);
-      const rows = panes.length > 0 ? await agentBoard(panes).catch(() => []) : [];
+      const fleetPanes = fleetPanesFromSnapshot(nextSnap);
+      const [rows, nextFleet] = await Promise.all([
+        panes.length > 0 ? agentBoard(panes).catch(() => []) : Promise.resolve([]),
+        fleetPanes.length > 0 ? fleetSnapshot(fleetPanes).catch(() => null) : Promise.resolve(null),
+      ]);
       setBoardRows(rows);
+      setFleetSnap(nextFleet);
 
       const builtAgents = buildMobileAgents(nextSnap, rows);
       const curTarget = targetRef.current;
@@ -273,6 +282,7 @@ export default function MobileApp() {
           sessions={snap.sessions}
           activeTarget={target}
           health={health}
+          fleet={fleetSnap}
           onSelectTarget={openTarget}
           onSendBytes={sendBytes}
           onNewSession={handleNewSession}

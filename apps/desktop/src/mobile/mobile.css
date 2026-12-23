@@ -1889,3 +1889,75 @@
     padding: 5px 10px;
   }
 }
+
+
+/* Mobile SparkMux Fleet Status & Collision Alerts */
+.m-fleet-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.m-fleet-metrics {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #141923;
+  border: 1px solid #263042;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11.5px;
+  color: #9aa4b2;
+}
+
+.m-fleet-metrics b {
+  color: #e6e8ee;
+}
+
+.m-fleet-col {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #161a21;
+  border: 1px solid #2a2f3a;
+  color: #e6e8ee;
+  cursor: pointer;
+}
+
+.m-fleet-col.race {
+  border-left: 3px solid #f07178;
+  background: rgba(240, 113, 120, 0.1);
+}
+
+.m-fleet-col.hotspot {
+  border-left: 3px solid #f5b841;
+  background: rgba(245, 184, 65, 0.09);
+}
+
+.m-fleet-col-badge {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.m-fleet-col.race .m-fleet-col-badge { color: #f07178; }
+.m-fleet-col.hotspot .m-fleet-col-badge { color: #f5b841; }
+
+.m-fleet-col-path {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.m-fleet-col-meta {
+  font-size: 11.5px;
+  color: #9aa4b2;
+}
