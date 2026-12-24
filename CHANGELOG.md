@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.91
+
+### Features
+
+- **SparkMux Fleet Mission Control & Live File-Collision Radar**: Added a cross-pane multi-agent command center (`❖ Fleet` in the status bar and standalone `?window=fleet` popout) that correlates active Claude Code, Grok Build, Antigravity CLI, and Factory Droid panes on `-L sparkmux`. Automatically groups sibling checkouts via `git rev-parse --git-common-dir` to flag both same-checkout **Active Races** and cross-worktree **Merge Hotspots** with side-by-side hunk diff inspection, while keeping `ssh` panes strictly jailed and external CLI directories 100% read-only.
+- **Fleet Deck, Inline Triage & Cross-Agent Relay**: Approve `Waiting on you` prompts or nudge any agent inline via `send-keys -H` without switching tabs, and 1-click **Relay** a finished agent’s structured read-only context brief (branch, touched files, diff stats, last conclusion) into another agent pane (*Review*, *Tests*, or *Continue* playbooks).
+- **Worktree Dispatch & Parallel Model Race Judge**: Spawn 1 agent into an isolated `git worktree` tab or dispatch 2–4 CLIs into a side-by-side tiled **Parallel Race** window via `sparkmux-core`, compare diffs/cost/cache efficiency in the Race Judge, and 1-click **Adopt Winner** (with automatic `merge --abort` conflict protection and losing worktree cleanup).
+- **Fleet Burn Rollup & Mobile Remote Parity**: Rolls up cached `TabAnalyticsStats` across all active agents (estimated spend, cache savings, stacked token bars, subagent counts) and surfaces live Fleet collision banners and spend summaries in the Mobile Remote PWA over WebSocket RPC.
+
 ## 0.1.90
 
 ### Maintenance
