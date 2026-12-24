@@ -361,13 +361,20 @@ impl TmuxClient {
         self.run(&refs).map(|_| ())
     }
 
-    // The session's start directory (`#{session_path}`), if it exists on disk.
+    /// The session's start directory (`#{session_path}`), if it exists on disk.
     pub fn session_path(&self, session: &str) -> Option<PathBuf> {
+        let session = crate::target::session_target(session).ok()?;
+        let target = if session.starts_with('$') {
+            format!("{session}:")
+        } else {
+            format!("={session}:")
+        };
         let out = self
-            .run(&["display-message", "-p", "-t", session, "#{session_path}"])
+            .run(&["display-message", "-p", "-t", &target, "#{session_path}"])
             .ok()?;
-        let p = PathBuf::from(out.trim());
-        (!out.trim().is_empty() && p.is_dir()).then_some(p)
+        let trimmed = out.trim_end_matches(['\r', '\n']);
+        let p = PathBuf::from(trimmed);
+        (!trimmed.is_empty() && p.is_dir()).then_some(p)
     }
 
     pub fn split_window(&self, target: &str, vertical: bool) -> Result<()> {
@@ -1066,49 +1073,56 @@ mod tests {
         else {
             return;
         };
-        let session_dir = std::env::temp_dir()
-            .join(format!("smux-sp-dir-{}", std::process::id()))
-            .canonicalize()
-            .unwrap_or_else(|_| {
-                let d = std::env::temp_dir().join(format!("smux-sp-dir-{}", std::process::id()));
-                std::fs::create_dir_all(&d).expect("mkdir");
-                d.canonicalize().expect("canonicalize")
-            });
+        let session_dir = std::env::temp_dir().join(format!("smux-sp-dir-{}", std::process::id()));
+        std::fs::create_dir_all(&session_dir).expect("mkdir");
+        let session_dir = session_dir.canonicalize().expect("canonicalize");
         let session_spawn = SessionSpawn {
             cwd: session_dir.clone(),
             env: Vec::new(),
         };
         if client.new_session_ex("work", &session_spawn).is_err() {
             let _ = client.kill_server();
+            let _ = std::fs::remove_dir_all(&session_dir);
             return;
         }
-        assert_eq!(client.session_path("work"), Some(session_dir.clone()));
+        let got_session_path = client.session_path("work");
 
         // The app-wide spawn cwd must not override the session's own path.
         let app_spawn = SessionSpawn::default();
-        if client.new_window_ex("work", "tab2", &app_spawn).is_err() {
-            let _ = client.kill_server();
-            return;
-        }
-        let out = client
-            .run(&[
-                "list-windows",
-                "-t",
-                "work",
-                "-F",
-                "#{window_name}@@#{pane_current_path}",
-            ])
-            .unwrap_or_default();
+        let new_window_res = client.new_window_ex("work", "tab2", &app_spawn);
+        // A window named "tab2" in "work" must not match as a session target.
+        let window_name_collision = client.session_path("tab2");
+        let out = if new_window_res.is_ok() {
+            client
+                .run(&[
+                    "list-windows",
+                    "-t",
+                    "work",
+                    "-F",
+                    "#{window_name}@@#{pane_current_path}",
+                ])
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let _ = client.kill_server();
-        let path = out
+        let canonical_path = out
             .lines()
             .find_map(|l| l.strip_prefix("tab2@@"))
-            .unwrap_or_else(|| panic!("missing tab2: {out:?}"));
-        assert_eq!(
-            std::path::Path::new(path).canonicalize().ok(),
-            Some(session_dir.clone())
-        );
+            .and_then(|p| std::path::Path::new(p).canonicalize().ok());
         let _ = std::fs::remove_dir_all(&session_dir);
+
+        assert_eq!(got_session_path, Some(session_dir.clone()));
+        assert_eq!(window_name_collision, None);
+        assert!(
+            new_window_res.is_ok(),
+            "new_window_ex failed: {new_window_res:?}"
+        );
+        assert_eq!(
+            canonical_path,
+            Some(session_dir),
+            "list-windows output: {out:?}"
+        );
     }
 
     #[test]
@@ -1119,16 +1133,72 @@ mod tests {
         else {
             return;
         };
-        if client
-            .new_session_ex("work", &SessionSpawn::default())
-            .is_err()
-        {
+        let session_dir = std::env::temp_dir().join(format!("smux-spn-dir-{}", std::process::id()));
+        let fallback_dir = std::env::temp_dir().join(format!("smux-spn-fb-{}", std::process::id()));
+        std::fs::create_dir_all(&session_dir).expect("mkdir session_dir");
+        std::fs::create_dir_all(&fallback_dir).expect("mkdir fallback_dir");
+        let session_dir = session_dir
+            .canonicalize()
+            .expect("canonicalize session_dir");
+        let fallback_dir = fallback_dir
+            .canonicalize()
+            .expect("canonicalize fallback_dir");
+
+        let session_spawn = SessionSpawn {
+            cwd: session_dir.clone(),
+            env: Vec::new(),
+        };
+        if client.new_session_ex("work", &session_spawn).is_err() {
             let _ = client.kill_server();
+            let _ = std::fs::remove_dir_all(&session_dir);
+            let _ = std::fs::remove_dir_all(&fallback_dir);
             return;
         }
-        let none = client.session_path("no-such-session");
+
+        let no_such = client.session_path("no-such-session");
+        let prefix = client.session_path("wo");
+
+        // Remove the session directory and verify session_path returns None and
+        // new_window_ex falls back to spawn.cwd.
+        std::fs::remove_dir_all(&session_dir).expect("remove session_dir");
+        let deleted = client.session_path("work");
+        let fallback_spawn = SessionSpawn {
+            cwd: fallback_dir.clone(),
+            env: Vec::new(),
+        };
+        let new_window_res = client.new_window_ex("work", "fallback", &fallback_spawn);
+        let out = if new_window_res.is_ok() {
+            client
+                .run(&[
+                    "list-windows",
+                    "-t",
+                    "work",
+                    "-F",
+                    "#{window_name}@@#{pane_current_path}",
+                ])
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let _ = client.kill_server();
-        assert_eq!(none, None);
+        let canonical_path = out
+            .lines()
+            .find_map(|l| l.strip_prefix("fallback@@"))
+            .and_then(|p| std::path::Path::new(p).canonicalize().ok());
+        let _ = std::fs::remove_dir_all(&fallback_dir);
+
+        assert_eq!(no_such, None);
+        assert_eq!(prefix, None);
+        assert_eq!(deleted, None);
+        assert!(
+            new_window_res.is_ok(),
+            "new_window_ex failed: {new_window_res:?}"
+        );
+        assert_eq!(
+            canonical_path,
+            Some(fallback_dir),
+            "list-windows output: {out:?}"
+        );
     }
 
     #[test]
