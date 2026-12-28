@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.92
+
+### Features
+
+- **Session Start Directory for New Tabs**: New tabs (`new_window_ex`) now open in their session's `#{session_path}` start directory instead of overriding `-c` with the app-wide spawn directory, falling back to `spawn.cwd` when the session path is empty or no longer exists on disk (#71).
+
 ## 0.1.91
 
 ### Features

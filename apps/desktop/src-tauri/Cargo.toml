@@ -1,6 +1,6 @@
 [package]
 name = "sparkmux-desktop"
-version = "0.1.91"
+version = "0.1.92"
 edition = "2021"
 license = "MIT"
 description = "Sparkmux desktop app"
